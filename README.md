@@ -163,5 +163,3 @@ Với `InpAlerts=true`, indicator gửi một cảnh báo trên thanh thay đổ
 - Khi có dữ liệu mới, indicator xử lý lại các nến lịch sử chưa tính và giữ trạng thái mô phỏng trong phiên.
 - Lệnh virtual của System 1 chỉ dùng để lọc breakout 20 nến; không bao gồm nhồi Unit và không phản ánh đầy đủ rủi ro thực.
 - Trước khi dùng làm tín hiệu giao dịch, nên kiểm tra hành vi trên dữ liệu lịch sử của symbol, khung thời gian và broker cụ thể.
-#   T u r t l e T r a d i n g S y s t e m  
- 
