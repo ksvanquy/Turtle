@@ -1,6 +1,6 @@
 # Turtle Trading System - MetaTrader 5
 
-`Turtle.mq5` là indicator mô phỏng chiến lược Turtle Trading trên MetaTrader 5. Phiên bản hiện tại: **1.80**.
+`Turtle.mq5` là indicator mô phỏng chiến lược Turtle Trading trên MetaTrader 5. Phiên bản hiện tại: **1.90**.
 
 Indicator tính trạng thái mô phỏng, hiển thị kênh breakout, Unit, mức stop, nhãn và cảnh báo. Indicator **không mở, sửa hoặc đóng lệnh giao dịch thực**.
 
