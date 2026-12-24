@@ -18,6 +18,8 @@ Indicators/Turtle/Turtle.mq5
 Experts/Turtle/TurtleEA.mq5
 Scripts/TurtleTests/TurtleCoreTests.mq5
 Tests/ManualIntegration.md
+Tests/Presets/TurtleEA_System1_D1.set
+Tests/Presets/TurtleEA_System2_D1.set
 ```
 
 EA tái sử dụng các module dùng chung trong `Include/Turtle/`; indicator vẫn chỉ mô phỏng và không gửi lệnh.
@@ -30,10 +32,14 @@ EA tái sử dụng các module dùng chung trong `Include/Turtle/`; indicator v
 - `InpStrictEntryBar` chỉ áp dụng cho lịch sử M1 dựng bộ lọc virtual; trong live, tick thực xác định Entry/Stop.
 - Khối lượng mỗi Unit dùng `InpRiskPercent` trên equity và tick specs của symbol. Add tối đa 4 Unit; volume từng Unit được giữ theo N của Entry.
 - EA không đặt Take Profit cố định: thoát theo stop 2N hoặc kênh Exit của System đang chọn.
+- Trước Entry/Add, EA kiểm tra khoảng cách SL theo `SYMBOL_TRADE_STOPS_LEVEL` và `SYMBOL_TRADE_FREEZE_LEVEL`, cộng buffer cho tick size/deviation. Nếu stop 2N không đặt được, lệnh bị bỏ qua (không tự nới stop làm tăng rủi ro); Journal ghi khoảng cách yêu cầu và khoảng cách broker cho phép.
+- Sau khi khớp, EA chỉ sửa SL nếu mức SL server-side chưa đúng. Nếu broker vẫn từ chối đặt stop, EA đóng khẩn cấp vị thế và halt để không tiếp tục giao dịch khi thiếu bảo vệ.
 - Trạng thái được lưu trong Terminal Global Variables theo server/account, symbol, timeframe, System và Magic Number; timer làm mới mỗi ngày khi terminal đang chạy. MT5 tự xóa Global Variables sau 4 tuần không truy cập; nếu terminal tắt lâu hơn hoặc lệnh không khớp state, EA từ chối tiếp tục thay vì tự nhận lệnh.
+- Trong Strategy Tester, lưu trạng thái Terminal Global Variables bị tắt để các lượt backtest bắt đầu độc lập và không nhận state của lần chạy trước.
 - Dùng một EA/Magic Number cho mỗi symbol/timeframe/System. Không chạy đồng thời vị thế khác trên cùng symbol: đặc biệt với Netting, MT5 gộp exposure theo symbol.
 - Hedging đặt stop từng Unit; Netting chỉ có một SL server-side nên dùng mức bảo vệ gần nhất và đóng toàn bộ vị thế khi mức đó bị chạm. Đây là quy ước bảo thủ khi các Unit có stop khác nhau do gap/slippage.
 - Giá khớp thực tế, spread, trượt giá và commission có thể làm kết quả khác mô phỏng. Dữ liệu M1 thiếu/lệch trong phần lịch sử cần dựng bộ lọc System 1 sẽ làm EA không khởi chạy.
+- Preset Strategy Tester: [`TurtleEA_System1_D1.set`](Tests/Presets/TurtleEA_System1_D1.set) và [`TurtleEA_System2_D1.set`](Tests/Presets/TurtleEA_System2_D1.set). Chọn symbol và D1 riêng trong Strategy Tester; dùng mô hình **Every tick based on real ticks**. Hai preset bật `InpEnableTrading` vì giao dịch trong Strategy Tester là mô phỏng.
 
 ## Nội dung
 

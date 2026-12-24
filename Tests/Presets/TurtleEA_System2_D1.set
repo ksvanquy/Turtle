@@ -1,0 +1,8 @@
+InpEnableTrading=true||false||0||true||N
+InpSystem=2||1||1||2||N
+InpRiskPercent=1.0||0.1||0.1||5.0||N
+InpAllowSameBarReversal=true||false||0||true||N
+InpStrictEntryBar=true||false||0||true||N
+InpMagicNumber=20261224||20261224||1||20261224||N
+InpDeviationPoints=20||20||1||100||N
+InpWarmupBars=500||500||50||1000||N

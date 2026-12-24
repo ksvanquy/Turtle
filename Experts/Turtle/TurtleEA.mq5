@@ -43,6 +43,12 @@ double g_previousAsk = 0.0;
 bool g_havePreviousQuote = false;
 bool g_ready = false;
 bool g_halted = false;
+string g_lastStopBlock = "";
+
+bool IsTesterRun()
+{
+   return MQLInfoInteger(MQL_TESTER) || MQLInfoInteger(MQL_OPTIMIZATION);
+}
 
 string StateKey(const string field)
 {
@@ -109,6 +115,7 @@ bool ReadStateValue(const string field, double &value)
 
 bool SaveState()
 {
+   if(IsTesterRun()) return true;
    if(!WriteStateValue("version", 0))
    {
       g_halted = true;
@@ -147,6 +154,11 @@ bool SaveState()
 
 bool LoadState(bool &exists)
 {
+   if(IsTesterRun())
+   {
+      exists = false;
+      return true;
+   }
    exists = GlobalVariableCheck(StateKey("version"));
    if(!exists) return true;
 
@@ -340,6 +352,48 @@ bool IsStopReached(int direction, double stop, const MqlTick &tick)
    return direction > 0 ? tick.bid <= stop : tick.ask >= stop;
 }
 
+bool MinimumStopDistance(double &minimumDistance)
+{
+   long stopsLevel = 0;
+   long freezeLevel = 0;
+   if(!SymbolInfoInteger(_Symbol, SYMBOL_TRADE_STOPS_LEVEL, stopsLevel) ||
+      !SymbolInfoInteger(_Symbol, SYMBOL_TRADE_FREEZE_LEVEL, freezeLevel))
+   {
+      PrintFormat("TurtleEA: failed to read broker stop/freeze levels (error %d)",
+                  GetLastError());
+      return false;
+   }
+
+   double tickSize = SymbolInfoDouble(_Symbol, SYMBOL_TRADE_TICK_SIZE);
+   double levelDistance = MathMax((double)stopsLevel, (double)freezeLevel) * _Point;
+   double executionBuffer = MathMax(tickSize, (double)InpDeviationPoints * _Point);
+   minimumDistance = levelDistance + executionBuffer;
+   return true;
+}
+
+bool CanPlaceStop(int direction, double stop, const MqlTick &tick, const string action)
+{
+   double distance = direction > 0 ? tick.bid - stop : stop - tick.ask;
+   double minimumDistance = 0.0;
+   if(!MinimumStopDistance(minimumDistance))
+      return false;
+   if(distance > minimumDistance)
+   {
+      g_lastStopBlock = "";
+      return true;
+   }
+
+   string key = StringFormat("%s:%d:%.8f:%.8f", action, direction, stop, minimumDistance);
+   if(key != g_lastStopBlock)
+   {
+      PrintFormat("TurtleEA: %s rejected before order: SL distance %.5f is not greater "
+                  "than broker minimum %.5f (stops/freeze level plus execution buffer)",
+                  action, distance, minimumDistance);
+      g_lastStopBlock = key;
+   }
+   return false;
+}
+
 double ProtectiveStop()
 {
    double result = g_state.stop[0];
@@ -354,10 +408,24 @@ double ProtectiveStop()
 bool ApplyStops()
 {
    if(g_state.units <= 0) return true;
+   MqlTick tick;
+   if(!SymbolInfoTick(_Symbol, tick))
+   {
+      PrintFormat("TurtleEA: failed to read quote while validating stops (error %d)",
+                  GetLastError());
+      return false;
+   }
+   double tickSize = SymbolInfoDouble(_Symbol, SYMBOL_TRADE_TICK_SIZE);
+
    if(g_marginMode != ACCOUNT_MARGIN_MODE_RETAIL_HEDGING)
    {
       if(!PositionSelect(_Symbol)) return false;
       double stop = ProtectiveStop();
+      double currentStop = PositionGetDouble(POSITION_SL);
+      if(currentStop > 0.0 && MathAbs(currentStop - stop) < tickSize * 0.5)
+         return true;
+      if(!CanPlaceStop(g_state.dir, stop, tick, "modify position stop"))
+         return false;
       bool sent = g_trade.PositionModify(_Symbol, stop, 0.0);
       return TradeSucceeded("modify netting stop", sent);
    }
@@ -378,6 +446,12 @@ bool ApplyStops()
          PrintFormat("TurtleEA: direction mismatch on hedging Unit %d", g_unitIds[i]);
          return false;
       }
+      double stop = g_state.stop[i];
+      double currentStop = PositionGetDouble(POSITION_SL);
+      if(currentStop > 0.0 && MathAbs(currentStop - stop) < tickSize * 0.5)
+         continue;
+      if(!CanPlaceStop(direction, stop, tick, "modify hedging stop"))
+         return false;
       bool sent = g_trade.PositionModify(ticket, g_state.stop[i], 0.0);
       if(!TradeSucceeded("modify hedging stop", sent)) return false;
    }
@@ -730,6 +804,9 @@ bool OpenEntry(int direction, bool failsafe)
    if(!SymbolInfoTick(_Symbol, tick)) return false;
    double requestedPrice = direction > 0 ? tick.ask : tick.bid;
    double initialStop = NormalizeStop(requestedPrice - direction * 2.0 * g_n, direction);
+   if(!CanPlaceStop(direction, initialStop, tick, "entry"))
+      return false;
+
    int unitId = 1;
    string comment = "TEA-U" + IntegerToString(unitId);
    bool sent = direction > 0
@@ -790,6 +867,16 @@ bool AddUnit()
    double requestedPrice = g_state.dir > 0 ? tick.ask : tick.bid;
    double initialStop = NormalizeStop(requestedPrice - g_state.dir * 2.0 * g_state.n,
                                       g_state.dir);
+   for(int i = 0; i < g_state.units; i++)
+   {
+      double nextStop = NormalizeStop(g_state.stop[i] +
+                                      g_state.dir * 0.5 * g_state.n, g_state.dir);
+      if(!CanPlaceStop(g_state.dir, nextStop, tick, "add Unit"))
+         return false;
+   }
+   if(!CanPlaceStop(g_state.dir, initialStop, tick, "add Unit"))
+      return false;
+
    int unitId = g_nextUnitId;
    string comment = "TEA-U" + IntegerToString(unitId);
    bool sent = g_state.dir > 0
@@ -1002,7 +1089,7 @@ void ProcessTick(const MqlTick &tick)
    {
       double addLevel = g_state.lastFill + g_state.dir * 0.5 * g_state.n;
       bool addReached = g_state.dir > 0 ? tick.ask >= addLevel : tick.bid <= addLevel;
-      if(addReached && !AddUnit()) return;
+      if(addReached && !AddUnit() && g_halted) return;
    }
 
    ProcessEntrySignal(tick, heldDirection, exitedThisTick);
@@ -1061,7 +1148,7 @@ int OnInit()
       EmergencyClose("failed to restore protective stops at startup");
       return INIT_FAILED;
    }
-   if(!EventSetTimer(86400))
+   if(!IsTesterRun() && !EventSetTimer(86400))
    {
       PrintFormat("TurtleEA: failed to start daily state-persistence timer (error %d)",
                   GetLastError());

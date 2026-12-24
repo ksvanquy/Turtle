@@ -19,3 +19,12 @@ Keep `InpEnableTrading=false` until the following checks pass on a demo account.
 5. Test stop/channel exits on both Hedging and Netting demo accounts. On Netting, confirm the most protective Unit stop closes the aggregated position.
 6. Restart/re-attach the EA with an open EA-managed position. Confirm it restores the saved state and keeps managing the position; alter the position manually and confirm the EA halts instead of adopting it.
 7. Confirm a different Magic Number, symbol, timeframe, System, or account does not load another configuration's saved state.
+8. Use a symbol/tester configuration where the broker stop/freeze distance is greater than 2N. Confirm Entry/Add is rejected before sending an order, the Journal reports the required distance, and no stop is silently widened.
+
+## Strategy Tester presets
+
+1. Select `TurtleEA_System1_D1.set` or `TurtleEA_System2_D1.set` from `Tests/Presets/` in the EA Inputs tab.
+2. Select the symbol and **D1** timeframe separately; `.set` presets store EA inputs, not the Strategy Tester symbol/timeframe or date range.
+3. Use **Every tick based on real ticks**. The EA uses live tick order for its simulated orders.
+4. Ensure at least 500 prior D1 bars and the corresponding M1 history are available before the test start date. System 1 needs M1 history to seed its virtual-breakout filter.
+5. These presets set `InpEnableTrading=true` for Strategy Tester only. Do not load them onto a live chart.
