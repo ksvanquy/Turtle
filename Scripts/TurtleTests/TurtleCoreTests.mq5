@@ -1,6 +1,7 @@
 #property script_show_inputs
 
-#include "..\TurtleCore.mqh"
+#include <Turtle\Engine\TurtleEngine.mqh>
+#include <Turtle\Risk\UnitSizing.mqh>
 
 int g_passed = 0;
 int g_failed = 0;

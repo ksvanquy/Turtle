@@ -1,8 +1,25 @@
 # Turtle Trading System - MetaTrader 5
 
-`Turtle.mq5` là indicator mô phỏng chiến lược Turtle Trading trên MetaTrader 5. Phiên bản hiện tại: **1.90**.
+`Indicators/Turtle/Turtle.mq5` là indicator mô phỏng chiến lược Turtle Trading trên MetaTrader 5. Phiên bản hiện tại: **1.90**.
 
 Indicator tính trạng thái mô phỏng, hiển thị kênh breakout, Unit, mức stop, nhãn và cảnh báo. Indicator **không mở, sửa hoặc đóng lệnh giao dịch thực**.
+
+## Cấu trúc dự án
+
+Repo phản chiếu các thư mục cần chép vào `MQL5\`:
+
+```text
+Include/Turtle/
+  Domain/       TurtleTypes.mqh, TurtleRules.mqh, TurtleState.mqh
+  Indicators/   Donchian.mqh, TurtleN.mqh
+  Engine/       TurtleEngine.mqh, VirtualTrade.mqh, PositionManager.mqh
+  Risk/         UnitSizing.mqh
+Indicators/Turtle/Turtle.mq5
+Scripts/TurtleTests/TurtleCoreTests.mq5
+Tests/ManualIntegration.md
+```
+
+EA chưa được triển khai; khi bắt đầu phần EA, đặt entry point tại `Experts/Turtle/TurtleEA.mq5` và tái sử dụng các module trong `Include/Turtle/`.
 
 ## Nội dung
 
@@ -10,6 +27,7 @@ Indicator tính trạng thái mô phỏng, hiển thị kênh breakout, Unit, m�
 - [N và 1 Unit](#n-và-1-unit)
 - [Luật giao dịch mô phỏng](#luật-giao-dịch-mô-phỏng)
 - [Xác minh trình tự bằng M1](#xác-minh-trình-tự-bằng-m1)
+- [Đọc chart D1 thủ công](#đọc-chart-d1-thủ-công)
 - [Tham số đầu vào](#tham-số-đầu-vào)
 - [Buffer và đường trên biểu đồ](#buffer-và-đường-trên-biểu-đồ)
 - [Nhãn và cảnh báo](#nhãn-và-cảnh-báo)
@@ -95,6 +113,58 @@ Lệnh virtual không nhồi Unit và không phải lệnh giao dịch thật.
 - M1 vẫn chỉ có OHLC: nếu nhiều mức được chạm trong cùng một nến M1, thứ tự chính xác vẫn không thể biết. Cần dữ liệu tick để xác định chi tiết hơn. Khi chart đang ở M1, việc xác minh không tăng độ phân giải hơn nữa.
 - Với `InpStrictEntryBar=false`, stop của Entry/Add mới chỉ được kiểm tra theo giá đóng cửa nến timeframe chính; các stop đã có vẫn được replay theo M1.
 
+## Đọc chart D1 thủ công
+
+Indicator chỉ mô phỏng và hiển thị tín hiệu; **không đặt lệnh**. Các bước dưới đây giúp đọc một setup, không phải khuyến nghị giao dịch.
+
+### 1. Chuẩn bị chart
+
+1. Mở đúng symbol và đặt timeframe là **D1**.
+2. Gắn `Turtle.mq5`, chọn `InpSystem` và kiểm tra dòng trạng thái: `N`, `1 Unit=... lot` và `Trình tự khớp: Đã replay bằng M1`.
+3. Nếu thấy `Replay dừng`, `Thiếu M1` hoặc `OHLC M1 không khớp`, **không dùng trạng thái/buffer phía sau vị trí lỗi**. Tải lịch sử M1 và chờ indicator replay lại.
+4. Chọn System 1 hoặc 2 trước khi đọc kênh:
+
+| Hệ thống | Entry | Exit |
+|---|---:|---:|
+| System 1 | Breakout 20 ngày, có bộ lọc virtual | Kênh 10 ngày |
+| System 2 | Breakout 55 ngày | Kênh 20 ngày |
+
+Các kênh được tính từ những nến D1 trước đó, không gồm nến D1 hiện tại. Entry, Add và Stop được replay theo các nến M1 bên trong ngày.
+
+### 2. Tìm setup BUY/SELL
+
+- **BUY:** giá M1 vượt Entry High; indicator đánh dấu `Buy` và nhãn `LONG 1U`.
+- **SELL:** giá M1 xuống dưới Entry Low; indicator đánh dấu `Sell` và nhãn `SHORT 1U`.
+- Giá mô phỏng tối thiểu cách kênh một tick. Nếu giá mở M1 đã gap qua mức Entry, giá mô phỏng dùng giá mở M1 theo hướng bất lợi hơn.
+- **System 1:** nếu breakout virtual 20 ngày gần nhất thắng, breakout 20 ngày kế tiếp bị lọc; nếu thua, breakout kế tiếp được phép. Khi bị lọc, breakout 55 ngày vẫn có thể tạo entry `FS55`.
+- Nếu cùng một nến M1 chạm cả Entry High và Entry Low khi đang flat, thứ tự không biết được nên indicator bỏ qua entry đó.
+
+Mũi tên/marker và nhãn chỉ ra sự kiện đã mô phỏng; đường kênh xanh là Entry High/Low, đường cam chấm là Exit High/Low. Nến D1 đang chạy là trạng thái live và có thể thay đổi khi có M1 mới.
+
+### 3. Đọc Unit, Add và Stop
+
+- Dòng trạng thái cho biết số Unit và khối lượng tham khảo của **1 Unit**. `InpRiskPercent` dùng để tính khối lượng tham khảo; đây không phải khối lượng lệnh đã gửi broker.
+- Stop ban đầu cách giá Entry `2N`. Đường hồng đứt là Stop hiện tại của Unit cuối; nhãn `STOP 2N → nU` nghĩa là còn `n` Unit sau khi stop một phần.
+- Add xảy ra mỗi `0.5N` theo hướng vị thế, tính từ giá khớp gần nhất; tối đa 4 Unit. Nhãn `2U`, `3U`, `4U` cho biết tổng Unit sau lần Add.
+- Khi có Add, stop các Unit đang giữ dịch theo hướng lệnh `0.5N`. Nếu Stop cũ và mức Add cùng bị chạm trong một phút M1, Stop cũ được ưu tiên. Stop mới chỉ có hiệu lực sau khi Add được khớp.
+
+**Ví dụ minh họa:** nếu `N=2` và BUY khớp tại 100, stop ban đầu là 96. Mức Add kế tiếp là 101; sau khi khớp, stop dịch lên 97. Mức Add tiếp theo là 102. Giá thực tế mô phỏng có thể khác do tick hoặc gap.
+
+### 4. Đọc Exit — không có TP cố định
+
+Indicator **không đặt Take Profit cố định**. Vị thế được mô phỏng thoát khi:
+
+- Stop 2N bị chạm; hoặc
+- Giá phá kênh Exit: vị thế BUY dùng Exit Low 10D/20D, vị thế SELL dùng Exit High 10D/20D theo System đang chọn.
+
+Nhãn `EXIT 10D`/`EXIT 20D` là thoát theo kênh, không phải TP. Nếu bật `InpAllowSameBarReversal`, sau khi thoát toàn bộ có thể xuất hiện entry ngược chiều ngay trong cùng nến D1.
+
+### 5. Đọc Alert và giới hạn
+
+- Alert trạng thái kèm lý do như `FLAT do STOP 2N`, `FLAT do EXIT 10D` hoặc Entry/Add, cùng trạng thái replay M1.
+- Nếu dữ liệu M1 thiếu hoặc OHLC M1 không khớp nến chính, indicator ghi nguyên nhân vào Journal và cảnh báo riêng; đó là lỗi dữ liệu/replay, không phải tín hiệu `FLAT` giao dịch.
+- OHLC M1 vẫn không cho biết thứ tự bên trong cùng một phút. Đây là mô phỏng theo quy ước, không đảm bảo khớp giá thực; spread, trượt giá, commission và thanh khoản không được mô phỏng đầy đủ.
+
 ## Tham số đầu vào
 
 | Input | Mặc định | Mô tả |
@@ -156,26 +226,27 @@ Với `InpAlerts=true`, indicator gửi cảnh báo khi trạng thái vị thế
 
 ## Cài đặt và sử dụng
 
-1. Copy `Turtle.mq5` vào thư mục:
+1. Copy các thư mục `Include`, `Indicators` và `Scripts` của repo vào thư mục:
 
    ```text
-   MT5 Data Folder\MQL5\Indicators\
+   MT5 Data Folder\MQL5\
    ```
 
-2. Mở MetaEditor 5, compile `Turtle.mq5`.
+   Giữ nguyên cấu trúc thư mục để các `#include <Turtle\...>` được tìm thấy.
+2. Mở MetaEditor 5, compile `Indicators\Turtle\Turtle.mq5`.
 3. Kéo indicator ra biểu đồ một symbol và khung thời gian mong muốn.
 4. Chọn `InpSystem`, `InpRiskPercent` và các tùy chọn hiển thị.
 5. Xem kênh, marker, nhãn và dòng trạng thái trực tiếp trên biểu đồ.
 
 ## Kiểm thử
 
-`tests/TurtleCoreTests.mq5` là script kiểm thử logic lõi với dữ liệu OHLC/M1 giả lập; script không đặt lệnh giao dịch. Để chạy trong MT5, giữ `TurtleCore.mqh` ở thư mục cha của `tests`, đặt hai mục này dưới `MQL5\Scripts\TurtleTests\`, compile `tests/TurtleCoreTests.mq5` trong MetaEditor rồi chạy script từ Navigator. Xem các dòng `PASS`/`FAIL` và tổng kết trong tab **Experts**.
+`Scripts/TurtleTests/TurtleCoreTests.mq5` là script kiểm thử logic lõi với dữ liệu OHLC/M1 giả lập; script không đặt lệnh giao dịch. Sau khi chép cấu trúc repo vào `MQL5\`, compile script trong MetaEditor rồi chạy từ Navigator. Xem các dòng `PASS`/`FAIL` và tổng kết trong tab **Experts**.
 
-Các kiểm tra cần chạy trực tiếp trên indicator trong MT5:
+Các kiểm tra cần chạy trực tiếp trên indicator trong MT5 được ghi trong [`Tests/ManualIntegration.md`](Tests/ManualIntegration.md):
 
-- Đổi timeframe khi đang có trạng thái mô phỏng; xác nhận state, buffer và nhãn được tính lại, không giữ tín hiệu timeframe trước.
-- Chạy khi lịch sử M1 chưa tải đủ; xác nhận replay dừng và không phát tín hiệu thay thế. Tải M1 rồi xác nhận replay tiếp tục.
-- Kiểm tra chart M1: các trường hợp còn mơ hồ trong cùng một phút không được xem là đã xác định bằng dữ liệu nhỏ hơn.
+- Đổi timeframe khi đang có trạng thái mô phỏng; xác nhận state, buffer và nhãn được tính lại.
+- Chạy khi lịch sử M1 chưa tải đủ; xác nhận replay dừng, rồi tải M1 và xác nhận replay tiếp tục.
+- Kiểm tra trường hợp OHLC M1 mơ hồ; không xem thứ tự bên trong cùng một phút là đã được xác định.
 
 ## Lưu ý
 

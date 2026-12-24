@@ -1,5 +1,5 @@
 //+------------------------------------------------------------------+
-//| Turtle_Original_MVP.mq5 - v1.90 logic tách sang TurtleCore.mqh      |
+//| Turtle indicator - shared logic is organized under Include/Turtle |
 //+------------------------------------------------------------------+
 #property version   "1.90"
 #property indicator_chart_window
@@ -58,7 +58,8 @@
 #property indicator_color12 C'255,152,0'
 #property indicator_width12 2
 
-#include "TurtleCore.mqh"
+#include <Turtle\Engine\TurtleEngine.mqh>
+#include <Turtle\Risk\UnitSizing.mqh>
 
 input ENUM_TURTLE InpSystem               = SYSTEM_1; // Hệ thống
 input double      InpRiskPercent          = 1.0;      // 1N = % equity

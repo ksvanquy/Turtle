@@ -1,74 +1,12 @@
-//+------------------------------------------------------------------+
-//| TurtleCore.mqh - logic Turtle dùng chung cho Indicator và EA     |
-//| Không chứa input, buffer, nhãn hay lệnh giao dịch.               |
-//| Mảng giá phải theo thứ tự cũ -> mới (ArraySetAsSeries = false).  |
-//+------------------------------------------------------------------+
-#ifndef TURTLE_CORE_MQH
-#define TURTLE_CORE_MQH
+#ifndef TURTLE_ENGINE_TURTLE_ENGINE_MQH
+#define TURTLE_ENGINE_TURTLE_ENGINE_MQH
 
-enum ENUM_TURTLE { SYSTEM_1 = 1, SYSTEM_2 = 2 };
-
-const int N_PERIOD = 20, MAX_UNITS = 4, FAILSAFE = 55;
-
-struct TurtleParams
-{
-   ENUM_TURTLE system;
-   bool        allowSameBarReversal;
-   bool        strictEntryBar;
-   double      tick;                 // SYMBOL_TRADE_TICK_SIZE
-};
-
-struct VirtualState
-{
-   bool   active;
-   int    dir;
-   double entry;
-   double stop;
-   bool   lastWin;
-   bool   hasHistory;
-};
-
-struct State
-{
-   int          dir;
-   int          units;
-   bool         reduced;
-   bool         isFailsafe;
-   double       n;
-   double       lastFill;
-   double       stop[4];
-   VirtualState virt;
-};
-
-// Những gì xảy ra trên một nến (dir = 0 nghĩa là không có sự kiện)
-struct TurtleBar
-{
-   double enHi, enLo, exHi, exLo;
-
-   int    entryDir;
-   double entryPx;
-   bool   entryFailsafe;
-
-   int    addDir;        // chỉ giữ lần nhồi cuối trên nến
-   double addPx;
-   int    addUnits;      // tổng Unit sau lần nhồi
-
-   int    exitDir;       // thoát của vị thế đang giữ
-   double exitPx;
-   bool   exitByStop;
-   bool   exitByChannel;
-   int    exitUnitsLeft;
-
-   int    exit2Dir;      // lệnh vừa đảo chiều bị stop ngay
-   double exit2Px;
-   int    exit2UnitsLeft;
-   bool   exit2ByChannel;
-};
-
-int    TurtleEntryLen(ENUM_TURTLE sys) { return sys == SYSTEM_1 ? 20 : 55; }
-int    TurtleExitLen(ENUM_TURTLE sys)  { return sys == SYSTEM_1 ? 10 : 20; }
-double HH(const double &h[], int i, int len) { return h[ArrayMaximum(h, i - len, len)]; }
-double LL(const double &l[], int i, int len) { return l[ArrayMinimum(l, i - len, len)]; }
+#include <Turtle\Domain\TurtleRules.mqh>
+#include <Turtle\Domain\TurtleState.mqh>
+#include <Turtle\Indicators\Donchian.mqh>
+#include <Turtle\Indicators\TurtleN.mqh>
+#include <Turtle\Engine\VirtualTrade.mqh>
+#include <Turtle\Engine\PositionManager.mqh>
 
 bool TurtleM1MatchesPrimaryBar(const MqlRates &m1[], int count,
                                double barOpen, double barHigh, double barLow, double barClose,
@@ -89,134 +27,8 @@ bool TurtleM1MatchesPrimaryBar(const MqlRates &m1[], int count,
           MathAbs(m1[count - 1].close - barClose) <= tolerance;
 }
 
-// N tại nến i. Trả EMPTY_VALUE khi chưa đủ dữ liệu
-double TurtleN(int i, double prevN, const double &h[], const double &l[], const double &c[])
-{
-   if(i < N_PERIOD) return EMPTY_VALUE;
-   if(i == N_PERIOD)
-   {
-      double sum = 0;
-      for(int k = 1; k <= N_PERIOD; k++)
-         sum += MathMax(h[k], c[k - 1]) - MathMin(l[k], c[k - 1]);
-      return sum / N_PERIOD;
-   }
-   double tr = MathMax(h[i], c[i - 1]) - MathMin(l[i], c[i - 1]);
-   return ((N_PERIOD - 1) * prevN + tr) / N_PERIOD;
-}
+// Legacy OHLC-only step retained for callers that explicitly need the original mode.
 
-double TurtleUnitLotsFromSpec(double n, double capital, double riskPercent,
-                              double tickValueLoss, double tickSize, double volumeStep,
-                              double volumeMin, double volumeMax)
-{
-   if(n <= 0 || tickValueLoss <= 0 || tickSize <= 0 || volumeStep <= 0) return 0;
-   double lots = capital * riskPercent / 100.0 / (n / tickSize * tickValueLoss);
-   lots = MathFloor(lots / volumeStep + 1e-8) * volumeStep;
-   if(lots < volumeMin) return 0;
-   return MathMin(lots, volumeMax);
-}
-
-// Số lot của 1 Unit. capital = vốn dùng để tính rủi ro
-double TurtleUnitLots(string symbol, double n, double capital, double riskPercent)
-{
-   double tv   = SymbolInfoDouble(symbol, SYMBOL_TRADE_TICK_VALUE_LOSS);
-   double ts   = SymbolInfoDouble(symbol, SYMBOL_TRADE_TICK_SIZE);
-   double step = SymbolInfoDouble(symbol, SYMBOL_VOLUME_STEP);
-   double minLot = SymbolInfoDouble(symbol, SYMBOL_VOLUME_MIN);
-   double maxLot = SymbolInfoDouble(symbol, SYMBOL_VOLUME_MAX);
-   return TurtleUnitLotsFromSpec(n, capital, riskPercent, tv, ts, step, minLot, maxLot);
-}
-
-// Trả về: breakout gần nhất ĐÃ ĐÓNG có thắng hay không
-bool UpdateVirtual(VirtualState &v, const TurtleParams &p, int brk, double brkPx,
-                   double exHi, double exLo, double n, double o, double h, double l)
-{
-   if(v.active)
-   {
-      double ch      = (v.dir > 0) ? exLo : exHi;
-      bool   stopHit = (v.dir > 0) ? l <= v.stop : h >= v.stop;   // chạm stop
-      bool   chHit   = (v.dir > 0) ? l < ch : h > ch;             // vượt kênh
-      if(stopHit || chHit)
-      {
-         bool   byStop = stopHit && (!chHit || v.dir * (v.stop - ch) >= 0);
-         double lv     = byStop ? v.stop : ch - v.dir * p.tick;
-         double px     = (v.dir > 0) ? MathMin(o, lv) : MathMax(o, lv);
-         v.lastWin    = (v.dir * (px - v.entry) > 0.0);
-         v.hasHistory = true;
-         v.active     = false;
-         v.dir        = 0;
-      }
-   }
-
-   bool prevWin = v.hasHistory && v.lastWin;
-
-   if(!v.active && brk != 0)
-   {
-      v.active = true;
-      v.dir    = brk;
-      v.entry  = brkPx;
-      v.stop   = brkPx - brk * 2.0 * n;
-
-      // Chạm stop 2N ngay trên nến vào = lệnh thua
-      if(p.strictEntryBar && (brk > 0 ? l <= v.stop : h >= v.stop))
-      {
-         v.lastWin    = false;
-         v.hasHistory = true;
-         v.active     = false;
-         v.dir        = 0;
-      }
-   }
-   return prevWin;
-}
-
-bool UpdateVirtualM1(VirtualState &v, const TurtleParams &p, int brk, int brkIndex,
-                     double brkPx, double exHi, double exLo, double n,
-                     const MqlRates &m1[])
-{
-   bool skipAtBreak = v.hasHistory && v.lastWin;
-   int count = ArraySize(m1);
-   for(int k = 0; k < count; k++)
-   {
-      if(v.active)
-      {
-         double ch = v.dir > 0 ? exLo : exHi;
-         bool stopHit = v.dir > 0 ? m1[k].low <= v.stop : m1[k].high >= v.stop;
-         bool chHit = v.dir > 0 ? m1[k].low < ch : m1[k].high > ch;
-         if(stopHit || chHit)
-         {
-            bool byStop = stopHit && (!chHit || v.dir * (v.stop - ch) >= 0);
-            double lv = byStop ? v.stop : ch - v.dir * p.tick;
-            double px = v.dir > 0 ? MathMin(m1[k].open, lv) : MathMax(m1[k].open, lv);
-            v.lastWin = v.dir * (px - v.entry) > 0.0;
-            v.hasHistory = true;
-            v.active = false;
-            v.dir = 0;
-         }
-      }
-
-      if(k == brkIndex && brk != 0)
-      {
-         skipAtBreak = v.hasHistory && v.lastWin;
-         if(!v.active)
-         {
-            v.active = true;
-            v.dir = brk;
-            v.entry = brkPx;
-            v.stop = brkPx - brk * 2.0 * n;
-            if(p.strictEntryBar &&
-               (brk > 0 ? m1[k].low <= v.stop : m1[k].high >= v.stop))
-            {
-               v.lastWin = false;
-               v.hasHistory = true;
-               v.active = false;
-               v.dir = 0;
-            }
-         }
-      }
-   }
-   return brkIndex >= 0 ? skipAtBreak : (v.hasHistory && v.lastWin);
-}
-
-// Xử lý nến i (i >= FAILSAFE). n = N của nến i-1
 void TurtleStep(State &s, const TurtleParams &p, int i, double n,
                 const double &o[], const double &h[], const double &l[], const double &c[],
                 TurtleBar &b)
@@ -337,31 +149,8 @@ void TurtleStep(State &s, const TurtleParams &p, int i, double n,
    }
 }
 
-void TurtleRecordStop(State &s, TurtleBar &b, bool second)
-{
-   int d = s.dir;
-   double px = s.stop[s.units - 1];
-   s.units--;
-   s.reduced = true;
-   if(s.units == 0) { s.dir = 0; s.isFailsafe = false; }
+// Processes a primary-timeframe bar using its chronological M1 bars.
 
-   if(second)
-   {
-      b.exit2Dir = d;
-      b.exit2Px = px;
-      b.exit2UnitsLeft = s.units;
-   }
-   else
-   {
-      b.exitDir = d;
-      b.exitPx = px;
-      b.exitUnitsLeft = s.units;
-      b.exitByStop = true;
-      b.exitByChannel = false;
-   }
-}
-
-// Xử lý nến timeframe chính bằng chuỗi nến M1; mọi mức kênh và N vẫn lấy từ timeframe chính.
 bool TurtleStepM1(State &s, const TurtleParams &p, int i, double n,
                   const double &h[], const double &l[], const MqlRates &m1[], TurtleBar &b)
 {
@@ -546,4 +335,5 @@ bool TurtleStepM1(State &s, const TurtleParams &p, int i, double n,
 
    return true;
 }
+
 #endif
