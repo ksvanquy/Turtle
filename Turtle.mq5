@@ -91,6 +91,9 @@ string   g_lastKey = "";
 string   g_alerted = "";     // các trạng thái đã cảnh báo trong nến hiện tại
 datetime g_alertBar = 0;
 int      g_createdLabels = 0;
+string   g_m1Status = "Chưa xác minh";
+string   g_barReason = "Chưa có sự kiện";
+string   g_lastM1Issue = "";
 
 color  DirColor(int dir) { return dir > 0 ? CLR_LONG : CLR_SHORT; }
 
@@ -218,6 +221,16 @@ void ClearLabels()
    g_createdLabels = 0;
 }
 
+void ClearBuffersFrom(int start, int total)
+{
+   for(int i = start; i < total; i++)
+   {
+      EnHi[i] = EnLo[i] = ExHi[i] = ExLo[i] = StopLine[i] = EMPTY_VALUE;
+      BuyA[i] = SellA[i] = AddBuyA[i] = AddSellA[i] = EMPTY_VALUE;
+      ExitA[i] = Exit2A[i] = NBuf[i] = EMPTY_VALUE;
+   }
+}
+
 int OnInit()
 {
    g_params.system               = InpSystem;
@@ -269,7 +282,61 @@ string StopCode(int unitsLeft)
    return unitsLeft > 0 ? "STOP 2N →" + IntegerToString(unitsLeft) + "U" : "STOP 2N";
 }
 
-void Step(State &s, int i, int total,
+void AppendReason(string &reason, const string detail)
+{
+   if(StringLen(reason) > 0) reason += "; ";
+   reason += detail;
+}
+
+void SetBarReason(const State &s, const TurtleBar &b)
+{
+   string reason = "";
+   if(s.dir == 0)
+   {
+      if(b.exit2Dir != 0)
+      {
+         if(b.exit2ByChannel)
+            AppendReason(reason, InpSystem == SYSTEM_1 ? "FLAT do EXIT 10D sau đảo chiều"
+                                                       : "FLAT do EXIT 20D sau đảo chiều");
+         else
+            AppendReason(reason, "FLAT do STOP 2N sau đảo chiều");
+      }
+      else if(b.exitByStop)
+         AppendReason(reason, "FLAT do " + StopCode(b.exitUnitsLeft));
+      else if(b.exitByChannel)
+         AppendReason(reason, InpSystem == SYSTEM_1 ? "FLAT do EXIT 10D" : "FLAT do EXIT 20D");
+      else
+         AppendReason(reason, "Không có Entry đủ điều kiện; replay M1 hoàn tất");
+   }
+   else
+   {
+      if(b.exitByStop) AppendReason(reason, StopCode(b.exitUnitsLeft));
+      if(b.exitByChannel)
+         AppendReason(reason, InpSystem == SYSTEM_1 ? "EXIT 10D" : "EXIT 20D");
+   }
+   if(b.entryDir != 0)
+   {
+      string entryReason = b.entryDir > 0 ? "Entry LONG" : "Entry SHORT";
+      if(b.entryFailsafe) entryReason += " FS55";
+      AppendReason(reason, entryReason);
+   }
+   if(b.addDir != 0)
+      AppendReason(reason, "Add " + IntegerToString(b.addUnits) + "U");
+
+   if(StringLen(reason) == 0) reason = "Không có sự kiện mới; giữ vị thế";
+   g_barReason = reason;
+}
+
+void ReportM1Issue()
+{
+   if(g_lastM1Issue == g_m1Status) return;
+   string message = _Symbol + ": Turtle M1 replay bị chặn | " + g_m1Status;
+   Print(message);
+   if(InpAlerts) Alert(message);
+   g_lastM1Issue = g_m1Status;
+}
+
+bool Step(State &s, int i, int total,
           const datetime &t[], const double &o[], const double &h[],
           const double &l[], const double &c[])
 {
@@ -278,10 +345,46 @@ void Step(State &s, int i, int total,
    ExitA[i] = Exit2A[i] = EMPTY_VALUE;
 
    NBuf[i] = TurtleN(i, i > N_PERIOD ? NBuf[i - 1] : 0, h, l, c);
-   if(i < FAILSAFE) return;
+   if(i < FAILSAFE) return true;
+
+   MqlRates m1[];
+   ArraySetAsSeries(m1, false);
+   datetime m1End = i < total - 1 ? t[i + 1] - 1 : TimeCurrent();
+   ResetLastError();
+   int copied = CopyRates(_Symbol, PERIOD_M1, t[i], m1End, m1);
+   if(copied <= 0)
+   {
+      int err = GetLastError();
+      g_m1Status = StringFormat("Thiếu M1 tại %s (CopyRates=%d, lỗi=%d)",
+                                TimeToString(t[i], TIME_DATE | TIME_MINUTES), copied, err);
+      EnHi[i] = HH(h, i, TurtleEntryLen(g_params.system));
+      EnLo[i] = LL(l, i, TurtleEntryLen(g_params.system));
+      ExHi[i] = HH(h, i, TurtleExitLen(g_params.system));
+      ExLo[i] = LL(l, i, TurtleExitLen(g_params.system));
+      return false;
+   }
+   double tolerance = MathMax(_Point, g_params.tick) * 0.5;
+   if(!TurtleM1MatchesPrimaryBar(m1, copied, o[i], h[i], l[i], c[i], tolerance))
+   {
+      g_m1Status = StringFormat("OHLC M1 không khớp nến chính tại %s",
+                                TimeToString(t[i], TIME_DATE | TIME_MINUTES));
+      EnHi[i] = HH(h, i, TurtleEntryLen(g_params.system));
+      EnLo[i] = LL(l, i, TurtleEntryLen(g_params.system));
+      ExHi[i] = HH(h, i, TurtleExitLen(g_params.system));
+      ExLo[i] = LL(l, i, TurtleExitLen(g_params.system));
+      return false;
+   }
 
    TurtleBar b;
-   TurtleStep(s, g_params, i, NBuf[i - 1], o, h, l, c, b);
+   if(!TurtleStepM1(s, g_params, i, NBuf[i - 1], h, l, m1, b))
+   {
+      g_m1Status = StringFormat("Không có nến M1 tại %s",
+                                TimeToString(t[i], TIME_DATE | TIME_MINUTES));
+      return false;
+   }
+   g_m1Status = "Đã replay bằng M1";
+   g_lastM1Issue = "";
+   SetBarReason(s, b);
 
    EnHi[i] = b.enHi; EnLo[i] = b.enLo; ExHi[i] = b.exHi; ExLo[i] = b.exLo;
    if(b.entryDir > 0)      BuyA[i]  = b.entryPx;
@@ -293,7 +396,7 @@ void Step(State &s, int i, int total,
    if(s.dir != 0)          StopLine[i] = s.stop[s.units - 1];
 
    bool inLookback = (InpLabelLookback <= 0) || (i >= total - InpLabelLookback);
-   if(!InpShowLabels || i >= total - 1 || !inLookback) return;
+   if(!InpShowLabels || i >= total - 1 || !inLookback) return true;
 
    // Quy tắc vị trí: nhãn đặt bên trái dot/mũi tên tương ứng
    string id = IntegerToString(i);
@@ -305,11 +408,17 @@ void Step(State &s, int i, int total,
       AddLabel("EX_" + id, t[i], b.exitPx, b.exitDir < 0, lbl, DirColor(b.exitDir));
    }
    if(b.exit2Dir != 0 && b.exit2Px > 0)
-      AddLabel("EX2_" + id, t[i], b.exit2Px, b.exit2Dir < 0, StopCode(b.exit2UnitsLeft), DirColor(b.exit2Dir));
+   {
+      string exit2Label = b.exit2ByChannel
+                          ? (InpSystem == SYSTEM_1 ? "EXIT 10D" : "EXIT 20D")
+                          : StopCode(b.exit2UnitsLeft);
+      AddLabel("EX2_" + id, t[i], b.exit2Px, b.exit2Dir < 0, exit2Label, DirColor(b.exit2Dir));
+   }
    if(b.entryDir != 0 && b.entryPx > 0)
       AddLabel("EN_" + id, t[i], b.entryPx, b.entryDir > 0, UnitCode(1, b.entryFailsafe), DirColor(b.entryDir));
    if(InpShowAddLabels && b.addDir != 0 && b.addPx > 0)
       AddLabel("ADD_" + id, t[i], b.addPx, b.addDir > 0, UnitCode(b.addUnits, false), DirColor(b.addDir));
+   return true;
 }
 
 int OnCalculate(const int rates_total, const int prev_calculated,
@@ -328,19 +437,40 @@ int OnCalculate(const int rates_total, const int prev_calculated,
       ClearLabels();
       ZeroMemory(g_state);
       g_next = 1;
+      g_m1Status = "Đang tải dữ liệu M1";
+      g_barReason = "Chưa có sự kiện";
+      g_lastM1Issue = "";
       NBuf[0] = EMPTY_VALUE;
    }
 
    int before = g_lblCount;
 
-   for(; g_next < rates_total - 1; g_next++)
-      Step(g_state, g_next, rates_total, time, open, high, low, close);
+   while(g_next < rates_total - 1)
+   {
+      if(!Step(g_state, g_next, rates_total, time, open, high, low, close))
+         break;
+      g_next++;
+   }
 
    if(first || g_lblCount != before) LayoutLabels();
+   if(g_next < rates_total - 1)
+   {
+      ClearBuffersFrom(g_next, rates_total);
+      ReportM1Issue();
+      Comment("Turtle | Replay dừng: ", g_m1Status,
+              "\nKhông dùng OHLC timeframe chính thay thế dữ liệu M1.");
+      return rates_total;
+   }
 
    int last = rates_total - 1;
    State live = g_state;
-   Step(live, last, rates_total, time, open, high, low, close);
+   if(!Step(live, last, rates_total, time, open, high, low, close))
+   {
+      ReportM1Issue();
+      Comment("Turtle | Trạng thái lịch sử đã xác minh; nến hiện tại chưa được xử lý: ",
+              g_m1Status);
+      return rates_total;
+   }
 
    if(InpShowLabels)
    {
@@ -362,6 +492,7 @@ int OnCalculate(const int rates_total, const int prev_calculated,
                               (int)InpSystem, side, live.units,
                               DoubleToString(n, _Digits), TurtleUnitLots(_Symbol, live.dir != 0 ? live.n : n,
                                              AccountInfoDouble(ACCOUNT_EQUITY), InpRiskPercent), g_createdLabels);
+   info += "\nTrình tự khớp: " + g_m1Status;
    if(live.dir != 0)
       info += " | STP=" + DoubleToString(live.stop[live.units - 1], _Digits);
    if(_Period != PERIOD_D1)
@@ -377,7 +508,8 @@ int OnCalculate(const int rates_total, const int prev_calculated,
    }
    if(InpAlerts && !first && key != g_lastKey && StringFind(g_alerted, "|" + key + "|") < 0)
    {
-      Alert(_Symbol, ": Turtle ", side, " ", live.units, " Unit");
+      Alert(_Symbol, ": Turtle ", side, " ", live.units, " Unit | ",
+            g_barReason, " | M1: ", g_m1Status);
       g_alerted += key + "|";
    }
    g_lastKey = key;

@@ -9,10 +9,12 @@ Indicator tính trạng thái mô phỏng, hiển thị kênh breakout, Unit, m�
 - [Hai chế độ hệ thống](#hai-chế-độ-hệ-thống)
 - [N và 1 Unit](#n-và-1-unit)
 - [Luật giao dịch mô phỏng](#luật-giao-dịch-mô-phỏng)
+- [Xác minh trình tự bằng M1](#xác-minh-trình-tự-bằng-m1)
 - [Tham số đầu vào](#tham-số-đầu-vào)
 - [Buffer và đường trên biểu đồ](#buffer-và-đường-trên-biểu-đồ)
 - [Nhãn và cảnh báo](#nhãn-và-cảnh-báo)
 - [Cài đặt và sử dụng](#cài-đặt-và-sử-dụng)
+- [Kiểm thử](#kiểm-thử)
 - [Lưu ý](#lưu-ý)
 
 ## Hai chế độ hệ thống
@@ -84,6 +86,15 @@ Lệnh virtual không nhồi Unit và không phải lệnh giao dịch thật.
 - Nhãn thoát tương ứng là `EXIT 10D` hoặc `EXIT 20D`.
 - Nếu nến thoát toàn bộ vị thế, `InpAllowSameBarReversal=true` cho phép vào đảo chiều ngay trên cùng nến.
 
+### Xác minh trình tự bằng M1
+
+- Donchian, N và các mức tín hiệu vẫn được tính từ timeframe gắn indicator.
+- Indicator đọc các nến M1 bên trong mỗi nến timeframe chính để xử lý Entry, Add Unit, Stop và thoát kênh; lệnh virtual dùng cho bộ lọc System 1 cũng được cập nhật theo M1.
+- Nếu cùng một nến M1 chạm stop vị thế đang giữ và mức nhồi, stop được ưu tiên. Nếu cùng một nến M1 chạm cả kênh breakout mua và bán khi đang flat, entry bị bỏ qua vì thứ tự không xác định.
+- Trước khi replay, OHLC tổng hợp từ M1 được đối chiếu với OHLC timeframe chính. Nếu không có M1 hoặc hai bộ OHLC không khớp, indicator dừng replay tại đó và báo lỗi; không thay thế bằng OHLC timeframe chính.
+- M1 vẫn chỉ có OHLC: nếu nhiều mức được chạm trong cùng một nến M1, thứ tự chính xác vẫn không thể biết. Cần dữ liệu tick để xác định chi tiết hơn. Khi chart đang ở M1, việc xác minh không tăng độ phân giải hơn nữa.
+- Với `InpStrictEntryBar=false`, stop của Entry/Add mới chỉ được kiểm tra theo giá đóng cửa nến timeframe chính; các stop đã có vẫn được replay theo M1.
+
 ## Tham số đầu vào
 
 | Input | Mặc định | Mô tả |
@@ -141,7 +152,7 @@ STOP=...  (khi đang có vị thế)
 Lưu ý: luật gốc dùng khung D1  (khi không dùng D1)
 ```
 
-Với `InpAlerts=true`, indicator gửi một cảnh báo trên thanh thay đổi trạng thái vị thế hoặc số Unit. Cảnh báo không được lặp lại trong cùng nến hiện tại.
+Với `InpAlerts=true`, indicator gửi cảnh báo khi trạng thái vị thế hoặc số Unit thay đổi; cảnh báo kèm sự kiện Entry/Add/Stop/Exit gần nhất và trạng thái replay M1. Nếu replay bị chặn do thiếu M1 hoặc OHLC không khớp, indicator ghi nguyên nhân vào Journal; khi bật alert, nguyên nhân cũng được cảnh báo một lần cho mỗi lần phát hiện cho đến khi dữ liệu xử lý lại thành công.
 
 ## Cài đặt và sử dụng
 
@@ -156,10 +167,21 @@ Với `InpAlerts=true`, indicator gửi một cảnh báo trên thanh thay đổ
 4. Chọn `InpSystem`, `InpRiskPercent` và các tùy chọn hiển thị.
 5. Xem kênh, marker, nhãn và dòng trạng thái trực tiếp trên biểu đồ.
 
+## Kiểm thử
+
+`tests/TurtleCoreTests.mq5` là script kiểm thử logic lõi với dữ liệu OHLC/M1 giả lập; script không đặt lệnh giao dịch. Để chạy trong MT5, giữ `TurtleCore.mqh` ở thư mục cha của `tests`, đặt hai mục này dưới `MQL5\Scripts\TurtleTests\`, compile `tests/TurtleCoreTests.mq5` trong MetaEditor rồi chạy script từ Navigator. Xem các dòng `PASS`/`FAIL` và tổng kết trong tab **Experts**.
+
+Các kiểm tra cần chạy trực tiếp trên indicator trong MT5:
+
+- Đổi timeframe khi đang có trạng thái mô phỏng; xác nhận state, buffer và nhãn được tính lại, không giữ tín hiệu timeframe trước.
+- Chạy khi lịch sử M1 chưa tải đủ; xác nhận replay dừng và không phát tín hiệu thay thế. Tải M1 rồi xác nhận replay tiếp tục.
+- Kiểm tra chart M1: các trường hợp còn mơ hồ trong cùng một phút không được xem là đã xác định bằng dữ liệu nhỏ hơn.
+
 ## Lưu ý
 
 - Indicator là mô phỏng; không tự đặt lệnh, không có take profit và không tự quản lý rủi ro tài khoản.
 - Trạng thái nến hiện tại được tính bằng bản sao live, có thể thay đổi trước khi nến đóng.
+- M1 chỉ dùng để mô phỏng thứ tự sự kiện; nó không thay thế dữ liệu timeframe chính để tính tín hiệu và N.
 - Khi có dữ liệu mới, indicator xử lý lại các nến lịch sử chưa tính và giữ trạng thái mô phỏng trong phiên.
 - Lệnh virtual của System 1 chỉ dùng để lọc breakout 20 nến; không bao gồm nhồi Unit và không phản ánh đầy đủ rủi ro thực.
 - Trước khi dùng làm tín hiệu giao dịch, nên kiểm tra hành vi trên dữ liệu lịch sử của symbol, khung thời gian và broker cụ thể..
