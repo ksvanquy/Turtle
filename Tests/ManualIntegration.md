@@ -7,3 +7,15 @@ Run these checks with the compiled indicator in a demo/test environment. The ind
 3. **M1 OHLC mismatch:** verify that a primary bar whose OHLC does not reconcile with its M1 bars blocks replay and reports the mismatch.
 4. **Same-minute ambiguity:** confirm the simulator uses its documented conservative handling when the same M1 bar crosses multiple relevant levels; M1 OHLC does not establish order within that minute.
 5. **Current bar:** observe an unfinished primary-timeframe bar and confirm its live state may change before the bar closes.
+
+## EA checks (demo account only)
+
+Keep `InpEnableTrading=false` until the following checks pass on a demo account.
+
+1. Confirm the EA refuses to initialize with insufficient primary-timeframe history or missing/mismatched M1 history needed to seed the System 1 virtual filter.
+2. With trading disabled, confirm breakout events are logged but no order is sent.
+3. Enable trading and verify a market Entry is sent only after a live quote crosses the channel; confirm the server-side 2N stop and calculated Unit volume.
+4. Verify each Add uses the actual fill for the next 0.5N step and updates stops; do not exceed four Units.
+5. Test stop/channel exits on both Hedging and Netting demo accounts. On Netting, confirm the most protective Unit stop closes the aggregated position.
+6. Restart/re-attach the EA with an open EA-managed position. Confirm it restores the saved state and keeps managing the position; alter the position manually and confirm the EA halts instead of adopting it.
+7. Confirm a different Magic Number, symbol, timeframe, System, or account does not load another configuration's saved state.

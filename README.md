@@ -15,11 +15,25 @@ Include/Turtle/
   Engine/       TurtleEngine.mqh, VirtualTrade.mqh, PositionManager.mqh
   Risk/         UnitSizing.mqh
 Indicators/Turtle/Turtle.mq5
+Experts/Turtle/TurtleEA.mq5
 Scripts/TurtleTests/TurtleCoreTests.mq5
 Tests/ManualIntegration.md
 ```
 
-EA chưa được triển khai; khi bắt đầu phần EA, đặt entry point tại `Experts/Turtle/TurtleEA.mq5` và tái sử dụng các module trong `Include/Turtle/`.
+EA tái sử dụng các module dùng chung trong `Include/Turtle/`; indicator vẫn chỉ mô phỏng và không gửi lệnh.
+
+## EA giao dịch tự động
+
+`Experts/Turtle/TurtleEA.mq5` xử lý Entry/Add/Stop/Exit theo **tick live** trên symbol và timeframe của chart. Donchian và N vẫn lấy từ các nến timeframe chính đã đóng; tick live xác định thứ tự sự kiện và giá gửi lệnh. EA đặt stop broker-side. M1 lịch sử chỉ được dùng để dựng lại bộ lọc virtual System 1 khi khởi chạy lần đầu; EA không dùng replay OHLC lịch sử làm giá khớp lệnh live.
+
+- `InpEnableTrading=false` mặc định để tránh gửi lệnh ngoài ý muốn. Chỉ bật sau khi kiểm thử trên tài khoản demo.
+- `InpStrictEntryBar` chỉ áp dụng cho lịch sử M1 dựng bộ lọc virtual; trong live, tick thực xác định Entry/Stop.
+- Khối lượng mỗi Unit dùng `InpRiskPercent` trên equity và tick specs của symbol. Add tối đa 4 Unit; volume từng Unit được giữ theo N của Entry.
+- EA không đặt Take Profit cố định: thoát theo stop 2N hoặc kênh Exit của System đang chọn.
+- Trạng thái được lưu trong Terminal Global Variables theo server/account, symbol, timeframe, System và Magic Number; timer làm mới mỗi ngày khi terminal đang chạy. MT5 tự xóa Global Variables sau 4 tuần không truy cập; nếu terminal tắt lâu hơn hoặc lệnh không khớp state, EA từ chối tiếp tục thay vì tự nhận lệnh.
+- Dùng một EA/Magic Number cho mỗi symbol/timeframe/System. Không chạy đồng thời vị thế khác trên cùng symbol: đặc biệt với Netting, MT5 gộp exposure theo symbol.
+- Hedging đặt stop từng Unit; Netting chỉ có một SL server-side nên dùng mức bảo vệ gần nhất và đóng toàn bộ vị thế khi mức đó bị chạm. Đây là quy ước bảo thủ khi các Unit có stop khác nhau do gap/slippage.
+- Giá khớp thực tế, spread, trượt giá và commission có thể làm kết quả khác mô phỏng. Dữ liệu M1 thiếu/lệch trong phần lịch sử cần dựng bộ lọc System 1 sẽ làm EA không khởi chạy.
 
 ## Nội dung
 
@@ -226,17 +240,17 @@ Với `InpAlerts=true`, indicator gửi cảnh báo khi trạng thái vị thế
 
 ## Cài đặt và sử dụng
 
-1. Copy các thư mục `Include`, `Indicators` và `Scripts` của repo vào thư mục:
+1. Copy các thư mục `Include`, `Indicators`, `Experts` và `Scripts` của repo vào thư mục:
 
    ```text
    MT5 Data Folder\MQL5\
    ```
 
    Giữ nguyên cấu trúc thư mục để các `#include <Turtle\...>` được tìm thấy.
-2. Mở MetaEditor 5, compile `Indicators\Turtle\Turtle.mq5`.
-3. Kéo indicator ra biểu đồ một symbol và khung thời gian mong muốn.
-4. Chọn `InpSystem`, `InpRiskPercent` và các tùy chọn hiển thị.
-5. Xem kênh, marker, nhãn và dòng trạng thái trực tiếp trên biểu đồ.
+2. Trong MetaEditor, compile `Indicators\Turtle\Turtle.mq5` và `Experts\Turtle\TurtleEA.mq5`.
+3. Kéo indicator hoặc EA lên chart của symbol/timeframe mong muốn.
+4. Indicator: chọn `InpSystem`, `InpRiskPercent` và tùy chọn hiển thị. EA: giữ `InpEnableTrading=false` cho lần chạy đầu, xem checklist tích hợp, và chỉ bật giao dịch sau khi xác nhận trên demo.
+5. Xem trạng thái/tín hiệu trong chart và tab **Experts**.
 
 ## Kiểm thử
 

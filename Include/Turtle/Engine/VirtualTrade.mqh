@@ -94,4 +94,21 @@ bool UpdateVirtualM1(VirtualState &v, const TurtleParams &p, int brk, int brkInd
    return brkIndex >= 0 ? skipAtBreak : (v.hasHistory && v.lastWin);
 }
 
+bool UpdateVirtualTick(VirtualState &v, double exHi, double exLo,
+                       double bid, double ask)
+{
+   if(!v.active) return false;
+   double channel = v.dir > 0 ? exLo : exHi;
+   bool stopHit = v.dir > 0 ? bid <= v.stop : ask >= v.stop;
+   bool channelHit = v.dir > 0 ? bid < channel : ask > channel;
+   if(!stopHit && !channelHit) return false;
+
+   double fill = v.dir > 0 ? bid : ask;
+   v.lastWin = v.dir * (fill - v.entry) > 0.0;
+   v.hasHistory = true;
+   v.active = false;
+   v.dir = 0;
+   return true;
+}
+
 #endif
