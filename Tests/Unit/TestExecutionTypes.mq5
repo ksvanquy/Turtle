@@ -35,6 +35,67 @@ void OnStart()
          EXECUTION_MODE_HISTORICAL == 1 &&
          EXECUTION_MODE_HISTORICAL != EXECUTION_MODE_PRESENT);
 
+   ExecutionStateSnapshot snapshotBefore;
+   ExecutionStateSnapshot snapshotAfter;
+   ZeroMemory(snapshotBefore);
+   ZeroMemory(snapshotAfter);
+   snapshotBefore.dir = 1;
+   snapshotBefore.units = 1;
+   snapshotAfter.dir = 1;
+   snapshotAfter.units = 2;
+   Check("TC010_public_broker_state_change",
+         TurtleExecutionStateChanged(snapshotBefore, snapshotAfter));
+
+   Check("TC011_evidence_status_policy_sources_valid",
+         ExecutionEvidenceStatusIsValid(VERIFIED) &&
+         ExecutionEvidenceStatusIsValid(AMBIGUOUS) &&
+         ExecutionEvidenceStatusIsValid(UNAVAILABLE) &&
+         ExecutionPolicyIsValid(VERIFIED_ONLY) &&
+         ExecutionPolicyIsValid(CONSERVATIVE_BACKTEST) &&
+         ExecutionPolicyIsValid(BROKER_CONFIRMED) &&
+         ExecutionEvidenceSourceIsValid(PRIMARY_OHLC) &&
+         ExecutionEvidenceSourceIsValid(M1_OHLC) &&
+         ExecutionEvidenceSourceIsValid(TICK_HISTORY) &&
+         ExecutionEvidenceSourceIsValid(LIVE_QUOTE) &&
+         ExecutionEvidenceSourceIsValid(BROKER_FILL) &&
+         ExecutionEvidenceSourceIsValid(BROKER_STATE));
+
+   ExecutionEvidence verifiedEvidence;
+   ExecutionEvidenceInitialize(verifiedEvidence);
+   verifiedEvidence.status = VERIFIED;
+   verifiedEvidence.source = BROKER_FILL;
+   verifiedEvidence.unavailableReason = EXECUTION_REASON_NONE;
+   Check("TC012_verified_evidence_valid",
+         ExecutionEvidenceIsValid(verifiedEvidence));
+
+   ExecutionEvidence unavailableEvidence;
+   ExecutionEvidenceInitialize(unavailableEvidence);
+   unavailableEvidence.status = UNAVAILABLE;
+   unavailableEvidence.source = M1_OHLC;
+   unavailableEvidence.unavailableReason = M1_DISCONTINUITY;
+   Check("TC013_unavailable_evidence_valid",
+         ExecutionEvidenceIsValid(unavailableEvidence));
+
+   ExecutionEvidence invalidEvidence = unavailableEvidence;
+   invalidEvidence.status = UNAVAILABLE;
+   invalidEvidence.unavailableReason = EXECUTION_REASON_NONE;
+   Check("TC014_unavailable_reason_required",
+         !ExecutionEvidenceIsValid(invalidEvidence));
+
+   ExecutionResult validResult;
+   ExecutionResultInitialize(validResult);
+   validResult.evidence = verifiedEvidence;
+   validResult.policy = BROKER_CONFIRMED;
+   validResult.stateChanged = false;
+   Check("TC015_verified_result_valid",
+         ExecutionResultIsValid(validResult));
+
+   ExecutionResult invalidResult = validResult;
+   invalidResult.stateChanged = true;
+   invalidResult.eventCount = 0;
+   Check("TC016_state_change_requires_event",
+         !ExecutionResultIsValid(invalidResult));
+
    PrintFormat("TestExecutionTypes: %d passed, %d failed",
                g_passed, g_failed);
 }

@@ -120,6 +120,89 @@ void ExecutionResultInitialize(ExecutionResult &result)
    result.trace = "";
 }
 
+bool ExecutionEvidenceStatusIsValid(
+   ENUM_EXECUTION_EVIDENCE_STATUS status)
+{
+   return status == VERIFIED ||
+          status == AMBIGUOUS ||
+          status == UNAVAILABLE;
+}
+
+bool ExecutionEvidenceSourceIsValid(
+   ENUM_EXECUTION_EVIDENCE_SOURCE source)
+{
+   return source == PRIMARY_OHLC ||
+          source == M1_OHLC ||
+          source == TICK_HISTORY ||
+          source == LIVE_QUOTE ||
+          source == BROKER_FILL ||
+          source == BROKER_STATE;
+}
+
+bool ExecutionPolicyIsValid(
+   ENUM_EXECUTION_POLICY policy)
+{
+   return policy == VERIFIED_ONLY ||
+          policy == CONSERVATIVE_BACKTEST ||
+          policy == BROKER_CONFIRMED;
+}
+
+bool ExecutionEventTypeIsValid(
+   ENUM_EXECUTION_EVENT_TYPE type)
+{
+   return type == EXECUTION_ENTRY ||
+          type == EXECUTION_ADD ||
+          type == EXECUTION_STOP ||
+          type == EXECUTION_EXIT;
+}
+
+bool ExecutionUnavailableReasonIsValid(
+   ENUM_EXECUTION_UNAVAILABLE_REASON reason)
+{
+   return reason == EXECUTION_REASON_NONE ||
+          reason == MISSING_M1 ||
+          reason == M1_DISCONTINUITY ||
+          reason == M1_PRIMARY_MISMATCH ||
+          reason == MISSING_TICKS ||
+          reason == BROKER_CONFIRMATION_PENDING ||
+          reason == BROKER_FILL_UNKNOWN ||
+          reason == INSUFFICIENT_EVIDENCE;
+}
+
+bool ExecutionEvidenceIsValid(
+   const ExecutionEvidence &evidence)
+{
+   if(!ExecutionEvidenceStatusIsValid(evidence.status))
+      return false;
+   if(!ExecutionEvidenceSourceIsValid(evidence.source))
+      return false;
+   if(!ExecutionUnavailableReasonIsValid(
+         evidence.unavailableReason))
+      return false;
+   if(evidence.status == UNAVAILABLE &&
+      evidence.unavailableReason == EXECUTION_REASON_NONE)
+      return false;
+   if(evidence.status == VERIFIED &&
+      evidence.unavailableReason != EXECUTION_REASON_NONE)
+      return false;
+   return true;
+}
+
+bool ExecutionResultIsValid(
+   const ExecutionResult &result)
+{
+   if(!ExecutionEvidenceIsValid(result.evidence))
+      return false;
+   if(!ExecutionPolicyIsValid(result.policy))
+      return false;
+   if(result.eventCount < 0 ||
+      result.eventCount > MAX_EXECUTION_EVENTS)
+      return false;
+   if(result.stateChanged && result.eventCount == 0)
+      return false;
+   return true;
+}
+
 string ExecutionEvidenceStatusToString(ENUM_EXECUTION_EVIDENCE_STATUS status)
 {
    if(status == VERIFIED) return "VERIFIED";

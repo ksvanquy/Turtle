@@ -19,6 +19,14 @@ Tài liệu này quy định cách chạy test và tiêu chí nghiệm thu.
 | `TestUnitSizing.mq5` | công thức lot, tick, volume step/min/max |
 | `TestTurtleRules.mq5` | độ dài kênh, Failsafe và Unit limit |
 | `TestExecutionTypes.mq5` | enum, evidence/result initialization và text trace |
+| `TestIndicatorRenderer.mq5` | label code, direction color và stop text của renderer |
+| `TestIndicatorReplay.mq5` | context và replay start mode cho PRESENT/HISTORICAL |
+| `TestBrokerReconcile.mq5` | flat conflict và missing-unit stop reconciliation |
+| `TestTurtleState.mq5` | State/VirtualState/TurtleBar default invariants |
+| `TestStatePersistence.mq5` | persisted runtime validation |
+| `TestUnitRunner.mq5` | danh sách và entry point unit suite manual |
+| Public replay API test | `TurtleReplayHistoricalPublic`, `TurtleReplayM1Public` và broker execution result |
+| Engine separation | Engine không chứa implementation historical/M1; các implementation nằm trong module riêng |
 
 Test unit không gọi lệnh broker.
 
@@ -31,6 +39,8 @@ Test unit không gọi lệnh broker.
 | `TestStop.mq5` | stop một phần, Exit kênh, reversal |
 | `TestAmbiguousOHLC.mq5` | gap, OHLC cùng nến, M1 mismatch và empty history |
 | `TestVirtualTrade.mq5` | virtual System 1 qua M1 và live tick |
+| `TestHistoricalMode.mq5` | public HISTORICAL replay evidence và state shape |
+| `TestScenarioRunner.mq5` | danh sách và entry point scenario suite manual |
 
 ## Execution semantics
 

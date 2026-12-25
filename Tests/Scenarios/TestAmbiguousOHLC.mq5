@@ -42,9 +42,8 @@ void OnStart()
    tc203Evidence.possibleSequences = "ENTRY,STOP;STOP";
    ExecutionResult tc203Result;
    ExecutionResultInitialize(tc203Result);
-   bool tc203Stepped = TurtleStepM1Resolved(
-      s, p, 55, 1.0, h, l, m1, b,
-      CONSERVATIVE_BACKTEST, tc203Result);
+   bool tc203Stepped = TurtleReplayM1Public(
+      s, p, 55, 1.0, h, l, m1, b, tc203Result);
    Check("TC203_entry_stop_m1_ambiguous_evidence",
          tc203Result.evidence.status == AMBIGUOUS &&
          tc203Result.evidence.source == M1_OHLC &&
@@ -85,9 +84,8 @@ void OnStart()
    tc204Evidence.possibleSequences = "ADD,STOP;STOP";
    ExecutionResult tc204Result;
    ExecutionResultInitialize(tc204Result);
-   bool tc204Stepped = TurtleStepM1Resolved(
-      s, p, 55, 1.0, h, l, m1, b,
-      CONSERVATIVE_BACKTEST, tc204Result);
+   bool tc204Stepped = TurtleReplayM1Public(
+      s, p, 55, 1.0, h, l, m1, b, tc204Result);
    Check("TC204b_add_stop_m1_ambiguous_evidence",
          tc204Result.evidence.status == AMBIGUOUS &&
          tc204Result.evidence.source == M1_OHLC &&
@@ -116,9 +114,8 @@ void OnStart()
    SetRate(m1[0], 100.20, 102.50, 100.20, 102.40);
    ExecutionResult tc208Result;
    ExecutionResultInitialize(tc208Result);
-   bool tc208Stepped = TurtleStepM1Resolved(
-      s, p, 55, 1.0, h, l, m1, b,
-      CONSERVATIVE_BACKTEST, tc208Result);
+   bool tc208Stepped = TurtleReplayM1Public(
+      s, p, 55, 1.0, h, l, m1, b, tc208Result);
    Check("TC208_multiple_adds_same_M1_verified_sequence",
          tc208Stepped &&
          tc208Result.evidence.status == VERIFIED &&
@@ -141,9 +138,8 @@ void OnStart()
    p.allowSameBarReversal = true;
    ExecutionResult tc209Result;
    ExecutionResultInitialize(tc209Result);
-   bool tc209Stepped = TurtleStepM1Resolved(
-      s, p, 55, 1.0, h, l, m1, b,
-      CONSERVATIVE_BACKTEST, tc209Result);
+   bool tc209Stepped = TurtleReplayM1Public(
+      s, p, 55, 1.0, h, l, m1, b, tc209Result);
    Check("TC209_entry_exit_same_m1_is_ambiguous",
          tc209Result.evidence.status == AMBIGUOUS &&
          tc209Result.evidence.source == M1_OHLC);
@@ -164,9 +160,8 @@ void OnStart()
    SetOneRate(m1, 101.0, 101.10, 100.90, 101.05);
    ExecutionResult tc210Result;
    ExecutionResultInitialize(tc210Result);
-   bool tc210Stepped = TurtleStepM1Resolved(
-      s, p, 55, 1.0, h, l, m1, b,
-      CONSERVATIVE_BACKTEST, tc210Result);
+   bool tc210Stepped = TurtleReplayM1Public(
+      s, p, 55, 1.0, h, l, m1, b, tc210Result);
    Check("TC210_gap_entry_fill_is_verified",
          tc210Stepped &&
          tc210Result.evidence.status == VERIFIED &&
@@ -187,9 +182,8 @@ void OnStart()
    SetOneRate(m1, 98.5, 99.20, 98.40, 98.70);
    ExecutionResult tc211Result;
    ExecutionResultInitialize(tc211Result);
-   bool tc211Stepped = TurtleStepM1Resolved(
-      s, p, 55, 1.0, h, l, m1, b,
-      CONSERVATIVE_BACKTEST, tc211Result);
+   bool tc211Stepped = TurtleReplayM1Public(
+      s, p, 55, 1.0, h, l, m1, b, tc211Result);
    Check("TC211_gap_stop_fill_is_verified",
          tc211Stepped &&
          tc211Result.evidence.status == VERIFIED &&
@@ -209,9 +203,8 @@ void OnStart()
    ZeroMemory(s);
    ExecutionResult tc212Result;
    ExecutionResultInitialize(tc212Result);
-   bool tc212Stepped = TurtleStepM1Resolved(
-      s, p, 55, 1.0, h, l, m1, b,
-      CONSERVATIVE_BACKTEST, tc212Result);
+   bool tc212Stepped = TurtleReplayM1Public(
+      s, p, 55, 1.0, h, l, m1, b, tc212Result);
    Check("TC212_missing_m1_is_unavailable",
          !tc212Stepped &&
          tc212Result.evidence.status == UNAVAILABLE &&
@@ -230,9 +223,8 @@ void OnStart()
    SetRate(m1[1], 100.20, 101.00, 99.00, 100.50);
    ExecutionResult tc213Result;
    ExecutionResultInitialize(tc213Result);
-   bool tc213Stepped = TurtleStepM1Resolved(
-      s, p, 55, 1.0, h, l, m1, b,
-      CONSERVATIVE_BACKTEST, tc213Result);
+   bool tc213Stepped = TurtleReplayM1Public(
+      s, p, 55, 1.0, h, l, m1, b, tc213Result);
    Check("TC213_m1_primary_mismatch_is_unavailable",
          !tc213Stepped &&
          tc213Result.evidence.status == UNAVAILABLE &&

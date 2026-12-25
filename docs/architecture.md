@@ -26,20 +26,52 @@ Domain không đọc chart, symbol hoặc tài khoản broker.
 
 - `Indicators/Donchian.mqh`: hàm lấy đỉnh/đáy Donchian loại trừ nến hiện tại.
 - `Indicators/TurtleN.mqh`: tính True Range và N Wilder 20 nến.
+- `Adapter/IndicatorRenderer.mqh`: cấu hình plot, buffer empty, label queue,
+  collision layout, live channel/stop labels và object cleanup.
+- `Adapter/IndicatorReplay.mqh`: mode context, replay lookback và điều hướng
+  PRESENT/HISTORICAL cho indicator.
 
 Các hàm này chỉ nhận dữ liệu OHLC hoặc giá trị đã nạp.
 
 ### Engine
 
 - `Engine/TurtleEngine.mqh`: điều phối vòng đời Entry, Add, Stop, Exit và đảo chiều.
+- `Engine/TurtleHistoricalReplay.mqh`: replay OHLC visualization cho mode
+  HISTORICAL.
+- `Engine/TurtleM1ReplayCompatibility.mqh`: primitive M1 compatibility cho test
+  cũ; production adapter dùng public M1 replay API.
 - `Engine/ExecutionResolver.mqh`: chuyển market evidence thành ExecutionResult
   hoặc kết quả không xác định.
 - `Engine/VirtualTrade.mqh`: mô phỏng lệnh virtual System 1 để xác định breakout kế tiếp được nhận hay bỏ qua.
 - `Engine/PositionManager.mqh`: thao tác giảm Unit và ghi kết quả stop.
 
+### Broker modules
+
+- `Broker/TurtleStatePersistence.mqh`: key, save/load và validation persisted
+  State. EA chỉ capture/restore runtime.
+- `Broker/TurtleBrokerReconcile.mqh`: reconcile flat/netting/hedging position
+  verdict và missing Unit stop check.
+- `Broker/TurtleBrokerTrade.mqh`: CTrade request/result, entry/add/modify/close
+  wrapper và fill confirmation.
+
 Engine không trực tiếp gọi order trade API hoặc buffer indicator.
 TurtleEngine không suy ra thứ tự giữa các event sau khi đã nhận dữ liệu;
 thứ tự thuộc ExecutionResolver hoặc broker confirmation.
+
+Public replay API:
+
+- `TurtleReplayHistoricalPublic` cho visualization OHLC-only.
+- `TurtleReplayM1Public` cho replay M1 evidence.
+- `TurtleRecordBrokerExecutionPublic` cho broker-confirmed execution event.
+
+Internal primitive `TurtleStepM1` và snapshot/append helpers không được adapter
+production gọi trực tiếp. Primitive compatibility được giữ cho scenario test
+cũ; adapter production chỉ gọi public replay/broker API.
+
+OHLC historical implementation đã được tách khỏi `TurtleEngine.mqh` sang
+`Engine/TurtleHistoricalReplay.mqh`. M1 compatibility primitive được tách sang
+`Engine/TurtleM1ReplayCompatibility.mqh`. `TurtleEngine.mqh` chỉ orchestrate
+resolver, public replay và execution event.
 
 Legacy primary-bar OHLC-only step không được compile mặc định.
 `TurtleStepLegacyOHLCOnly` chỉ tồn tại khi

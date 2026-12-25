@@ -10,9 +10,13 @@ Repo phản chiếu các thư mục cần chép vào `MQL5\`:
 
 ```text
 Include/Turtle/
-  Domain/       TurtleTypes.mqh, TurtleRules.mqh, TurtleState.mqh
+  Domain/       TurtleTypes.mqh, TurtleRules.mqh, TurtleState.mqh, ExecutionTypes.mqh
   Indicators/   Donchian.mqh, TurtleN.mqh
-  Engine/       TurtleEngine.mqh, VirtualTrade.mqh, PositionManager.mqh
+  Engine/       TurtleEngine.mqh, ExecutionResolver.mqh, TurtleM1Replay.mqh,
+                TurtleHistoricalReplay.mqh, VirtualTrade.mqh, PositionManager.mqh
+  Adapter/      IndicatorRenderer.mqh, IndicatorReplay.mqh
+  Broker/       TurtleStatePersistence.mqh, TurtleBrokerReconcile.mqh,
+                TurtleBrokerTrade.mqh
   Risk/         UnitSizing.mqh
 Indicators/Turtle/Turtle.mq5
 Experts/Turtle/TurtleEA.mq5
@@ -42,6 +46,8 @@ EA tái sử dụng các module dùng chung trong `Include/Turtle/`; indicator v
 
 Tài liệu kiến trúc chính thức:
 
+- [Blueprint cấu trúc dự án](blueprints/project-structure-blueprint.md)
+- [Blueprint execution semantics](blueprints/execution-semantics-blueprint.md)
 - [Kiến trúc module](docs/architecture.md)
 - [Luật chiến lược](docs/strategy-rules.md)
 - [Mô hình khớp lệnh](docs/execution-model.md)

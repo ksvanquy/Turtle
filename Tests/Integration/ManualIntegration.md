@@ -36,3 +36,22 @@ Keep `InpEnableTrading=false` until the following checks pass on a demo account.
 3. Use **Every tick based on real ticks**. The EA uses live tick order for its simulated orders.
 4. Ensure at least 500 prior D1 bars and the corresponding M1 history are available before the test start date. System 1 needs M1 history to seed its virtual-breakout filter.
 5. These presets set `InpEnableTrading=true` for Strategy Tester only. Do not load them onto a live chart.
+
+## Integration evidence log
+
+For each demo/test run, record:
+
+| Field | Required value |
+|---|---|
+| Date/build | MT5 terminal build and repo commit |
+| Account/symbol/timeframe | Demo account, symbol, chart timeframe |
+| Execution mode | `PRESENT` or `HISTORICAL` |
+| Account mode | Hedging or Netting |
+| M1 coverage | Available/partial/continuous and first gap |
+| Broker result | Entry/Add/close retcode, deal ticket, fill price |
+| State result | Units, stop, direction, restart reconcile |
+| Evidence | Screenshot/JPEG or journal line reference |
+| Final status | PASS/BLOCKED/FAIL and blocker reason |
+
+Run [IntegrationSourceCheck.ps1](./IntegrationSourceCheck.ps1) before any
+MetaTrader runtime test. A static PASS is not a demo/runtime PASS.

@@ -7,6 +7,11 @@
 #include <Trade\Trade.mqh>
 #include <Turtle\Engine\TurtleEngine.mqh>
 #include <Turtle\Risk\UnitSizing.mqh>
+#include <Turtle\Broker\TurtleStatePersistence.mqh>
+#include <Turtle\Broker\TurtleBrokerReconcile.mqh>
+#include <Turtle\Broker\TurtleBrokerTrade.mqh>
+#include <Turtle\Indicators\Donchian.mqh>
+#include <Turtle\Indicators\TurtleN.mqh>
 
 input bool        InpEnableTrading          = false;       // Must be enabled to send new orders
 input ENUM_TURTLE InpSystem                 = SYSTEM_1;    // Turtle system
@@ -50,221 +55,56 @@ bool IsTesterRun()
    return MQLInfoInteger(MQL_TESTER) || MQLInfoInteger(MQL_OPTIMIZATION);
 }
 
-string StateKey(const string field)
+void TurtleCapturePersistedRuntime(TurtlePersistedRuntime &runtime)
 {
-   string identity = _Symbol + "|" + AccountInfoString(ACCOUNT_SERVER) + "|" +
-                     StringFormat("%I64d", AccountInfoInteger(ACCOUNT_LOGIN));
-   uint hash = 2166136261;
-   for(int i = 0; i < StringLen(identity); i++)
+   runtime.state = g_state;
+   runtime.unitLots = g_unitLots;
+   runtime.nextUnitId = g_nextUnitId;
+   runtime.fsArmedDir = g_fsArmedDir;
+   runtime.fsBar = g_fsBar;
+   for(int i = 0; i < MAX_UNITS; i++)
    {
-      hash ^= (uint)StringGetCharacter(identity, i);
-      hash *= 16777619;
+      runtime.unitTickets[i] = g_tickets[i];
+      runtime.unitIds[i] = g_unitIds[i];
    }
-   return StringFormat("TurtleEA.%d.%d.%d.%I64u.%s",
-                       (int)hash, (int)g_timeframe, (int)InpSystem,
-                       InpMagicNumber, field);
 }
 
-bool WriteStateValue(const string field, double value)
+void TurtleRestorePersistedRuntime(
+   const TurtlePersistedRuntime &runtime)
 {
-   if(GlobalVariableSet(StateKey(field), value) == 0)
+   g_state = runtime.state;
+   g_unitLots = runtime.unitLots;
+   g_nextUnitId = runtime.nextUnitId;
+   g_fsArmedDir = runtime.fsArmedDir;
+   g_fsBar = runtime.fsBar;
+   for(int i = 0; i < MAX_UNITS; i++)
    {
-      PrintFormat("TurtleEA: failed to persist %s (error %d)", field, GetLastError());
-      return false;
+      g_tickets[i] = runtime.unitTickets[i];
+      g_unitIds[i] = runtime.unitIds[i];
    }
-   if(g_state.units > 0)
-   {
-      if(g_state.n <= 0.0 || g_unitLots <= 0.0 || g_state.lastFill <= 0.0 ||
-         g_nextUnitId < 2 || g_nextUnitId > MAX_UNITS + 1)
-      {
-         Print("TurtleEA: invalid saved Unit sizing/fill data");
-         return false;
-      }
-      for(int i = 0; i < g_state.units; i++)
-      {
-         if(g_state.stop[i] <= 0.0 || g_unitIds[i] <= 0 ||
-            g_unitIds[i] >= g_nextUnitId)
-         {
-            PrintFormat("TurtleEA: invalid saved stop/Unit id at slot %d", i);
-            return false;
-         }
-         for(int j = i + 1; j < g_state.units; j++)
-            if(g_unitIds[i] == g_unitIds[j])
-            {
-               Print("TurtleEA: duplicate saved Unit id");
-               return false;
-            }
-      }
-   }
-   if((g_state.dir != 0 && g_state.dir != 1 && g_state.dir != -1) ||
-      (g_fsArmedDir != 0 && g_fsArmedDir != 1 && g_fsArmedDir != -1) ||
-      (g_state.virt.active && g_state.virt.dir != 1 && g_state.virt.dir != -1))
-   {
-      Print("TurtleEA: invalid saved direction");
-      return false;
-   }
-   return true;
-}
-
-bool ReadStateValue(const string field, double &value)
-{
-   if(!GlobalVariableCheck(StateKey(field))) return false;
-   value = GlobalVariableGet(StateKey(field));
-   return true;
 }
 
 bool SaveState()
 {
-   if(IsTesterRun()) return true;
-   if(!WriteStateValue("version", 0))
-   {
-      g_halted = true;
-      return false;
-   }
-   bool ok = true;
-   ok = WriteStateValue("dir", g_state.dir) && ok;
-   ok = WriteStateValue("units", g_state.units) && ok;
-   ok = WriteStateValue("reduced", g_state.reduced ? 1 : 0) && ok;
-   ok = WriteStateValue("failsafe", g_state.isFailsafe ? 1 : 0) && ok;
-   ok = WriteStateValue("n", g_state.n) && ok;
-   ok = WriteStateValue("lastfill", g_state.lastFill) && ok;
-   ok = WriteStateValue("unitlots", g_unitLots) && ok;
-   ok = WriteStateValue("nextid", g_nextUnitId) && ok;
-   ok = WriteStateValue("fsdir", g_fsArmedDir) && ok;
-   ok = WriteStateValue("fsbar", (double)g_fsBar) && ok;
-   ok = WriteStateValue("vactive", g_state.virt.active ? 1 : 0) && ok;
-   ok = WriteStateValue("vdir", g_state.virt.dir) && ok;
-   ok = WriteStateValue("ventry", g_state.virt.entry) && ok;
-   ok = WriteStateValue("vstop", g_state.virt.stop) && ok;
-   ok = WriteStateValue("vwin", g_state.virt.lastWin ? 1 : 0) && ok;
-   ok = WriteStateValue("vhist", g_state.virt.hasHistory ? 1 : 0) && ok;
-   for(int i = 0; i < 4; i++)
-   {
-      ok = WriteStateValue("stop" + IntegerToString(i), g_state.stop[i]) && ok;
-      ok = WriteStateValue("unitid" + IntegerToString(i), g_unitIds[i]) && ok;
-   }
-   if(ok)
-   {
-      ok = WriteStateValue("version", 1);
-      if(ok) GlobalVariablesFlush();
-   }
-   if(!ok) g_halted = true;
-   return ok;
+   if(TurtlePersistenceIsTesterRun()) return true;
+   TurtlePersistedRuntime runtime;
+   ZeroMemory(runtime);
+   TurtleCapturePersistedRuntime(runtime);
+   bool saved = TurtlePersistenceSave(
+      runtime, g_timeframe, InpSystem, InpMagicNumber);
+   if(!saved) g_halted = true;
+   return saved;
 }
 
 bool LoadState(bool &exists)
 {
-   if(IsTesterRun())
-   {
-      exists = false;
-      return true;
-   }
-   exists = GlobalVariableCheck(StateKey("version"));
-   if(!exists) return true;
-
-   double value = 0.0;
-   if(!ReadStateValue("version", value) || value != 1)
-   {
-      Print("TurtleEA: unsupported or incomplete saved state; refusing to trade");
+   TurtlePersistedRuntime runtime;
+   ZeroMemory(runtime);
+   if(!TurtlePersistenceLoad(runtime, exists,
+                             g_timeframe, InpSystem,
+                             InpMagicNumber))
       return false;
-   }
-   if(!ReadStateValue("dir", value))
-   {
-      Print("TurtleEA: incomplete saved state at dir");
-      return false;
-   }
-   g_state.dir = (int)value;
-   if(!ReadStateValue("units", value))
-   {
-      Print("TurtleEA: incomplete saved state at units");
-      return false;
-   }
-   g_state.units = (int)value;
-   if(!ReadStateValue("reduced", value))
-   {
-      Print("TurtleEA: incomplete saved state at reduced");
-      return false;
-   }
-   g_state.reduced = value != 0.0;
-   if(!ReadStateValue("failsafe", value))
-   {
-      Print("TurtleEA: incomplete saved state at failsafe");
-      return false;
-   }
-   g_state.isFailsafe = value != 0.0;
-   if(!ReadStateValue("n", g_state.n) ||
-      !ReadStateValue("lastfill", g_state.lastFill) ||
-      !ReadStateValue("unitlots", g_unitLots))
-   {
-      Print("TurtleEA: incomplete saved numeric state");
-      return false;
-   }
-   if(!ReadStateValue("nextid", value))
-   {
-      Print("TurtleEA: incomplete saved state at nextid");
-      return false;
-   }
-   g_nextUnitId = (int)value;
-   if(!ReadStateValue("fsdir", value))
-   {
-      Print("TurtleEA: incomplete saved state at fsdir");
-      return false;
-   }
-   g_fsArmedDir = (int)value;
-   if(!ReadStateValue("fsbar", value))
-   {
-      Print("TurtleEA: incomplete saved state at fsbar");
-      return false;
-   }
-   g_fsBar = (datetime)value;
-   if(!ReadStateValue("vactive", value))
-   {
-      Print("TurtleEA: incomplete saved state at vactive");
-      return false;
-   }
-   g_state.virt.active = value != 0.0;
-   if(!ReadStateValue("vdir", value))
-   {
-      Print("TurtleEA: incomplete saved state at vdir");
-      return false;
-   }
-   g_state.virt.dir = (int)value;
-   if(!ReadStateValue("ventry", g_state.virt.entry) ||
-      !ReadStateValue("vstop", g_state.virt.stop))
-   {
-      Print("TurtleEA: incomplete saved virtual trade state");
-      return false;
-   }
-   if(!ReadStateValue("vwin", value))
-   {
-      Print("TurtleEA: incomplete saved state at vwin");
-      return false;
-   }
-   g_state.virt.lastWin = value != 0.0;
-   if(!ReadStateValue("vhist", value))
-   {
-      Print("TurtleEA: incomplete saved state at vhist");
-      return false;
-   }
-   g_state.virt.hasHistory = value != 0.0;
-   for(int i = 0; i < 4; i++)
-   {
-      if(!ReadStateValue("stop" + IntegerToString(i), g_state.stop[i]) ||
-         !ReadStateValue("unitid" + IntegerToString(i), value))
-      {
-         PrintFormat("TurtleEA: incomplete saved state for Unit slot %d", i);
-         return false;
-      }
-      g_unitIds[i] = (int)value;
-   }
-
-   if(g_state.units < 0 || g_state.units > MAX_UNITS ||
-      (g_state.units == 0 && g_state.dir != 0) ||
-      (g_state.units > 0 && g_state.dir == 0))
-   {
-      Print("TurtleEA: invalid saved position state; refusing to trade");
-      return false;
-   }
+   if(exists) TurtleRestorePersistedRuntime(runtime);
    return true;
 }
 
@@ -297,58 +137,20 @@ double NormalizeStop(double price, int direction)
 
 bool TradeSucceeded(const string action, bool requestSucceeded)
 {
-   uint code = g_trade.ResultRetcode();
-   if(requestSucceeded &&
-      (code == TRADE_RETCODE_DONE || code == TRADE_RETCODE_NO_CHANGES))
-      return true;
-   PrintFormat("TurtleEA: %s failed: %u %s",
-               action, code, g_trade.ResultRetcodeDescription());
-   if(code == TRADE_RETCODE_DONE_PARTIAL || code == TRADE_RETCODE_PLACED)
+   bool ok = TurtleBrokerTradeSucceeded(
+      g_trade, action, requestSucceeded);
+   TurtleBrokerTradeResult tradeResult;
+   TurtleBrokerTradeResultInitialize(tradeResult);
+   TurtleBrokerTradeResultRead(g_trade, tradeResult);
+   if(tradeResult.retcode == TRADE_RETCODE_DONE_PARTIAL ||
+      tradeResult.retcode == TRADE_RETCODE_PLACED)
       g_halted = true;
-   return false;
+   return ok;
 }
 
 bool BrokerFillConfirmed(double fill, const string action)
 {
-   uint code = g_trade.ResultRetcode();
-   if(fill <= 0.0)
-   {
-      PrintFormat("TurtleEA: %s accepted without a confirmed fill price",
-                  action);
-      ExecutionResult unavailable;
-      ExecutionResultInitialize(unavailable);
-      TurtleExecutionEvidenceSet(unavailable.evidence,
-                                 UNAVAILABLE,
-                                 BROKER_FILL,
-                                 BROKER_FILL_UNKNOWN,
-                                 iTime(_Symbol, g_timeframe, 0),
-                                 TimeCurrent());
-      unavailable.policy = BROKER_CONFIRMED;
-      unavailable.trace = action + " fill price unavailable";
-      return false;
-   }
-   if(code != TRADE_RETCODE_DONE && code != TRADE_RETCODE_NO_CHANGES)
-   {
-      PrintFormat("TurtleEA: %s fill not confirmed: %u %s",
-                  action, code, g_trade.ResultRetcodeDescription());
-      ExecutionResult unavailable;
-      ExecutionResultInitialize(unavailable);
-      ENUM_EXECUTION_UNAVAILABLE_REASON reason =
-         (code == TRADE_RETCODE_DONE_PARTIAL ||
-          code == TRADE_RETCODE_PLACED)
-         ? BROKER_CONFIRMATION_PENDING
-         : INSUFFICIENT_EVIDENCE;
-      TurtleExecutionEvidenceSet(unavailable.evidence,
-                                 UNAVAILABLE,
-                                 BROKER_FILL,
-                                 reason,
-                                 iTime(_Symbol, g_timeframe, 0),
-                                 TimeCurrent());
-      unavailable.policy = BROKER_CONFIRMED;
-      unavailable.trace = action + " broker confirmation unavailable";
-      return false;
-   }
-   return true;
+   return TurtleBrokerFillConfirmed(g_trade, fill, action);
 }
 
 void RecordBrokerExecution(ENUM_EXECUTION_EVENT_TYPE eventType,
@@ -362,17 +164,10 @@ void RecordBrokerExecution(ENUM_EXECUTION_EVENT_TYPE eventType,
                            const string trace)
 {
    ExecutionResult result;
-   ExecutionResultInitialize(result);
-   TurtleExecutionEvidenceSet(result.evidence, VERIFIED, source,
-                              EXECUTION_REASON_NONE,
-                              iTime(_Symbol, g_timeframe, 0),
-                              TimeCurrent());
-   result.policy = BROKER_CONFIRMED;
-   result.stateChanged =
-      TurtleExecutionStateChanged(before, after);
-   TurtleExecutionAppendEvent(result, eventType, direction, unitIndex,
-                              level, fill, TimeCurrent(), before, after);
-   result.trace = trace;
+   TurtleRecordBrokerExecutionPublic(
+      result, eventType, direction, unitIndex,
+      level, fill, TimeCurrent(), source,
+      before, after, trace);
    if(source == BROKER_FILL)
    {
       PrintFormat("TurtleEA execution evidence: %s | %s | %s | deal=%I64u order=%I64u",
@@ -509,7 +304,8 @@ bool ApplyStops()
          return true;
       if(!CanPlaceStop(g_state.dir, stop, tick, "modify position stop"))
          return false;
-      bool sent = g_trade.PositionModify(_Symbol, stop, 0.0);
+      bool sent = TurtleBrokerModifyNettingStop(
+         g_trade, InpMagicNumber, _Symbol, stop);
       return TradeSucceeded("modify netting stop", sent);
    }
 
@@ -535,7 +331,8 @@ bool ApplyStops()
          continue;
       if(!CanPlaceStop(direction, stop, tick, "modify hedging stop"))
          return false;
-      bool sent = g_trade.PositionModify(ticket, g_state.stop[i], 0.0);
+      bool sent = TurtleBrokerModifyHedgingStop(
+         g_trade, InpMagicNumber, ticket, g_state.stop[i]);
       if(!TradeSucceeded("modify hedging stop", sent)) return false;
    }
    return true;
@@ -543,7 +340,8 @@ bool ApplyStops()
 
 bool CloseHedgingTicket(ulong ticket, const string reason)
 {
-   bool sent = ticket != 0 && g_trade.PositionClose(ticket);
+   bool sent = TurtleBrokerCloseHedgingTicket(
+      g_trade, InpMagicNumber, ticket);
    return TradeSucceeded(reason, sent);
 }
 
@@ -623,7 +421,8 @@ bool CloseAllManaged(const string reason)
    }
    else if(PositionSelect(_Symbol))
    {
-      bool sent = g_trade.PositionClose(_Symbol);
+      bool sent = TurtleBrokerCloseNetting(
+         g_trade, InpMagicNumber, _Symbol);
       if(!TradeSucceeded(reason, sent))
          ok = false;
       else
@@ -671,7 +470,7 @@ bool ReconcilePositions(const MqlTick &tick)
    bool hasAny = HasAnyPositionOnSymbol();
    if(g_state.units == 0)
    {
-      if(hasAny)
+      if(TurtleReconcileFlatConflict(hasAny))
       {
          Halt("position exists on this symbol while saved state is FLAT; refusing to adopt it");
          return false;
@@ -681,9 +480,14 @@ bool ReconcilePositions(const MqlTick &tick)
 
    if(g_marginMode != ACCOUNT_MARGIN_MODE_RETAIL_HEDGING)
    {
-      if(!PositionSelect(_Symbol))
+      ENUM_TURTLE_RECONCILE_RESULT reconcile =
+         TurtleReconcileNettingPosition(
+            g_state, g_unitLots, InpMagicNumber,
+            SymbolInfoDouble(_Symbol, SYMBOL_VOLUME_STEP));
+      if(reconcile == TURTLE_RECONCILE_NETTING_MISSING)
       {
-         if(IsStopReached(g_state.dir, ProtectiveStop(), tick))
+         if(TurtleReconcileUnitMissingStopReached(
+               g_state.dir, ProtectiveStop(), tick))
          {
             Print("TurtleEA: netting position was closed by its protective stop while offline");
             ExecutionStateSnapshot beforeReconcile;
@@ -710,15 +514,32 @@ bool ReconcilePositions(const MqlTick &tick)
          Halt("saved netting position is missing or was closed outside the EA");
          return false;
       }
-      if((ulong)PositionGetInteger(POSITION_MAGIC) != InpMagicNumber ||
-         (PositionGetInteger(POSITION_TYPE) == POSITION_TYPE_BUY ? 1 : -1) != g_state.dir ||
-         MathAbs(PositionGetDouble(POSITION_VOLUME) - g_unitLots * g_state.units) >
-            SymbolInfoDouble(_Symbol, SYMBOL_VOLUME_STEP) * 0.51)
+      if(reconcile == TURTLE_RECONCILE_NETTING_MISMATCH)
       {
          Halt("netting position does not match the saved EA state");
          return false;
       }
       return true;
+   }
+
+   ENUM_TURTLE_RECONCILE_RESULT hedgingReconcile =
+      TurtleReconcileHedgingPositions(
+         g_state, g_unitIds, InpMagicNumber, g_unitLots,
+         SymbolInfoDouble(_Symbol, SYMBOL_VOLUME_STEP));
+   if(hedgingReconcile == TURTLE_RECONCILE_HEDGING_FOREIGN_POSITION)
+   {
+      Halt("another position shares this symbol; refusing to mix exposure");
+      return false;
+   }
+   if(hedgingReconcile == TURTLE_RECONCILE_NETTING_MISMATCH)
+   {
+      Halt("hedging Unit volume or direction does not match saved state");
+      return false;
+   }
+   if(hedgingReconcile == TURTLE_RECONCILE_HEDGING_COUNT_MISMATCH)
+   {
+      Halt("number of hedging positions does not match saved Unit count");
+      return false;
    }
 
    for(int i = 0; i < PositionsTotal(); i++)
@@ -739,7 +560,8 @@ bool ReconcilePositions(const MqlTick &tick)
       int direction = 0;
       if(!FindHedgingUnit(g_unitIds[slot], ticket, volume, direction))
       {
-         if(!IsStopReached(g_state.dir, g_state.stop[slot], tick))
+         if(!TurtleReconcileUnitMissingStopReached(
+               g_state.dir, g_state.stop[slot], tick))
          {
             Halt("hedging Unit is missing without its saved stop being reached");
             return false;
@@ -985,9 +807,9 @@ bool OpenEntry(int direction, bool failsafe)
 
    int unitId = 1;
    string comment = "TEA-U" + IntegerToString(unitId);
-   bool sent = direction > 0
-               ? g_trade.Buy(lots, _Symbol, 0.0, initialStop, 0.0, comment)
-               : g_trade.Sell(lots, _Symbol, 0.0, initialStop, 0.0, comment);
+   bool sent = TurtleBrokerSendEntry(
+      g_trade, direction, lots, _Symbol,
+      initialStop, comment);
    if(!TradeSucceeded(direction > 0 ? "BUY entry" : "SELL entry", sent))
       return false;
 
@@ -1065,9 +887,9 @@ bool AddUnit()
 
    int unitId = g_nextUnitId;
    string comment = "TEA-U" + IntegerToString(unitId);
-   bool sent = g_state.dir > 0
-               ? g_trade.Buy(g_unitLots, _Symbol, 0.0, initialStop, 0.0, comment)
-               : g_trade.Sell(g_unitLots, _Symbol, 0.0, initialStop, 0.0, comment);
+   bool sent = TurtleBrokerSendEntry(
+      g_trade, g_state.dir, g_unitLots, _Symbol,
+      initialStop, comment);
    if(!TradeSucceeded("add Unit", sent)) return false;
 
    double fill = g_trade.ResultPrice();

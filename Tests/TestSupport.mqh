@@ -2,7 +2,12 @@
 #define TURTLE_TEST_SUPPORT_MQH
 
 #include <Turtle\Domain\ExecutionTypes.mqh>
+#include <Turtle\Broker\TurtleBrokerReconcile.mqh>
+#include <Turtle\Broker\TurtleBrokerTrade.mqh>
 #include <Turtle\Engine\TurtleEngine.mqh>
+#include <Turtle\Engine\TurtleM1ReplayCompatibility.mqh>
+#include <Turtle\Indicators\Donchian.mqh>
+#include <Turtle\Indicators\TurtleN.mqh>
 #include <Turtle\Risk\UnitSizing.mqh>
 
 int g_passed = 0;

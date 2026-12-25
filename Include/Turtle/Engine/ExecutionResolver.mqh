@@ -4,6 +4,7 @@
 #include <Turtle\Domain\ExecutionTypes.mqh>
 #include <Turtle\Domain\TurtleRules.mqh>
 #include <Turtle\Domain\TurtleState.mqh>
+#include <Turtle\Indicators\Donchian.mqh>
 
 void TurtleExecutionEvidenceSet(ExecutionEvidence &evidence,
                                 ENUM_EXECUTION_EVIDENCE_STATUS status,
