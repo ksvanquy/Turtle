@@ -7,69 +7,8 @@
 #include <Turtle\Engine\ExecutionResolver.mqh>
 #include <Turtle\Engine\PositionManager.mqh>
 #include <Turtle\Indicators\Donchian.mqh>
+#include <Turtle\Engine\ExecutionEventBuilder.mqh>
 
-void TurtleM1ReplayStateSnapshot(
-   const State &state,
-   ExecutionStateSnapshot &snapshot)
-{
-   snapshot.dir = state.dir;
-   snapshot.units = state.units;
-   snapshot.reduced = state.reduced;
-   snapshot.isFailsafe = state.isFailsafe;
-   snapshot.n = state.n;
-   snapshot.lastFill = state.lastFill;
-   for(int i = 0; i < MAX_UNITS; i++)
-      snapshot.stop[i] = state.stop[i];
-}
-
-bool TurtleM1ReplayStateChanged(
-   const ExecutionStateSnapshot &before,
-   const ExecutionStateSnapshot &after)
-{
-   if(before.dir != after.dir ||
-      before.units != after.units ||
-      before.reduced != after.reduced ||
-      before.isFailsafe != after.isFailsafe ||
-      before.n != after.n ||
-      before.lastFill != after.lastFill)
-      return true;
-   for(int i = 0; i < MAX_UNITS; i++)
-   {
-      if(before.stop[i] != after.stop[i])
-         return true;
-   }
-   return false;
-}
-
-void TurtleM1ReplayAppendEvent(
-   ExecutionResult &result,
-   ENUM_EXECUTION_EVENT_TYPE type,
-   int direction,
-   int unitIndex,
-   double level,
-   double fillPrice,
-   datetime timestamp,
-   const ExecutionStateSnapshot &before,
-   const ExecutionStateSnapshot &after)
-{
-   if(result.eventCount >= MAX_EXECUTION_EVENTS)
-      return;
-
-   ExecutionEvent event;
-   ZeroMemory(event);
-   event.type = type;
-   event.direction = direction;
-   event.unitIndex = unitIndex;
-   event.level = level;
-   event.fillPrice = fillPrice;
-   event.timestamp = timestamp;
-   event.evidence = result.evidence;
-   event.policy = result.policy;
-   event.stateBefore = before;
-   event.stateAfter = after;
-   result.events[result.eventCount] = event;
-   result.eventCount++;
-}
 
 bool TurtleM1ReplayApply(
    State &state,
@@ -91,7 +30,7 @@ bool TurtleM1ReplayApply(
 
    ExecutionStateSnapshot before;
    ExecutionStateSnapshot after;
-   TurtleM1ReplayStateSnapshot(state, before);
+   TurtleExecutionSnapshotCapture(state, before);
 
    double entryHigh =
       HH(high, i, TurtleEntryLen(params.system));
@@ -213,27 +152,27 @@ bool TurtleM1ReplayApply(
       }
    }
 
-   TurtleM1ReplayStateSnapshot(state, after);
+   TurtleExecutionSnapshotCapture(state, after);
    datetime timestamp = result.evidence.sourceTo;
    if(bar.entryDir != 0)
-      TurtleM1ReplayAppendEvent(
+      TurtleExecutionAppendEvent(
          result, EXECUTION_ENTRY, bar.entryDir, 1,
          bar.entryPx, bar.entryPx, timestamp, before, after);
    if(bar.addDir != 0)
-      TurtleM1ReplayAppendEvent(
+      TurtleExecutionAppendEvent(
          result, EXECUTION_ADD, bar.addDir, bar.addUnits,
          bar.addPx, bar.addPx, timestamp, before, after);
    if(bar.exitByStop)
-      TurtleM1ReplayAppendEvent(
+      TurtleExecutionAppendEvent(
          result, EXECUTION_STOP, bar.exitDir, bar.exitUnitsLeft,
          bar.exitPx, bar.exitPx, timestamp, before, after);
    if(bar.exitByChannel)
-      TurtleM1ReplayAppendEvent(
+      TurtleExecutionAppendEvent(
          result, EXECUTION_EXIT, bar.exitDir, bar.exitUnitsLeft,
          bar.exitPx, bar.exitPx, timestamp, before, after);
 
    result.stateChanged =
-      TurtleM1ReplayStateChanged(before, after);
+      TurtleExecutionStateChanged(before, after);
    result.trace = "Turtle M1 replay applied";
    return true;
 }

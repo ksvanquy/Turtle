@@ -36,12 +36,16 @@ Các hàm này chỉ nhận dữ liệu OHLC hoặc giá trị đã nạp.
 ### Engine
 
 - `Engine/TurtleEngine.mqh`: điều phối vòng đời Entry, Add, Stop, Exit và đảo chiều.
+- `Engine/ExecutionEventBuilder.mqh`: capture state snapshot, so sánh trước/sau
+  và append ExecutionEvent chung.
 - `Engine/TurtleHistoricalReplay.mqh`: replay OHLC visualization cho mode
   HISTORICAL.
 - `Engine/TurtleM1ReplayCompatibility.mqh`: primitive M1 compatibility cho test
   cũ; production adapter dùng public M1 replay API.
 - `Engine/ExecutionResolver.mqh`: chuyển market evidence thành ExecutionResult
   hoặc kết quả không xác định.
+- `Engine/ExecutionEventBuilder.mqh`: snapshot state trước/sau, so sánh thay đổi
+  và append ExecutionEvent dùng chung cho replay/broker.
 - `Engine/VirtualTrade.mqh`: mô phỏng lệnh virtual System 1 để xác định breakout kế tiếp được nhận hay bỏ qua.
 - `Engine/PositionManager.mqh`: thao tác giảm Unit và ghi kết quả stop.
 

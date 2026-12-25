@@ -5,6 +5,7 @@
 #include <Turtle\Broker\TurtleBrokerReconcile.mqh>
 #include <Turtle\Broker\TurtleBrokerTrade.mqh>
 #include <Turtle\Engine\TurtleEngine.mqh>
+#include <Turtle\Engine\ExecutionEventBuilder.mqh>
 #include <Turtle\Engine\TurtleM1ReplayCompatibility.mqh>
 #include <Turtle\Indicators\Donchian.mqh>
 #include <Turtle\Indicators\TurtleN.mqh>

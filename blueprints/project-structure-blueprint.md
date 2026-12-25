@@ -36,6 +36,7 @@ Turtle/
 │       ├── Engine/
 │       │   ├── TurtleEngine.mqh
 │       │   ├── ExecutionResolver.mqh
+│       │   ├── ExecutionEventBuilder.mqh
 │       │   ├── TurtleHistoricalReplay.mqh
 │       │   ├── TurtleM1ReplayCompatibility.mqh
 │       │   ├── VirtualTrade.mqh

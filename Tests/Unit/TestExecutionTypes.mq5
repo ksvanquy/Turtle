@@ -46,6 +46,38 @@ void OnStart()
    Check("TC010_public_broker_state_change",
          TurtleExecutionStateChanged(snapshotBefore, snapshotAfter));
 
+   State eventState;
+   ZeroMemory(eventState);
+   eventState.dir = 1;
+   eventState.units = 1;
+   eventState.n = 1.0;
+   eventState.lastFill = 100.0;
+   eventState.stop[0] = 98.0;
+   ExecutionStateSnapshot capturedSnapshot;
+   TurtleExecutionSnapshotCapture(eventState, capturedSnapshot);
+   Check("TC027_execution_snapshot_capture",
+         capturedSnapshot.dir == 1 &&
+         capturedSnapshot.units == 1 &&
+         capturedSnapshot.n == 1.0 &&
+         capturedSnapshot.lastFill == 100.0 &&
+         capturedSnapshot.stop[0] == 98.0);
+
+   ExecutionResult eventResult;
+   ExecutionResultInitialize(eventResult);
+   eventResult.evidence.status = VERIFIED;
+   eventResult.evidence.source = BROKER_FILL;
+   eventResult.evidence.unavailableReason = EXECUTION_REASON_NONE;
+   eventResult.policy = BROKER_CONFIRMED;
+   TurtleExecutionAppendEvent(
+      eventResult, EXECUTION_ENTRY, 1, 1,
+      100.0, 100.0, TimeCurrent(),
+      snapshotBefore, capturedSnapshot);
+   Check("TC028_execution_event_append",
+         eventResult.eventCount == 1 &&
+         eventResult.events[0].type == EXECUTION_ENTRY &&
+         eventResult.events[0].direction == 1 &&
+         eventResult.events[0].fillPrice == 100.0);
+
    Check("TC011_evidence_status_policy_sources_valid",
          ExecutionEvidenceStatusIsValid(VERIFIED) &&
          ExecutionEvidenceStatusIsValid(AMBIGUOUS) &&
