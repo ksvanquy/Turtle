@@ -208,10 +208,55 @@ void LayoutLabels()
    }
 }
 
+void LayoutLiveLabels()
+{
+   string channelName = LBL_PREFIX + "LIVE_CH";
+   string stopName    = LBL_PREFIX + "LIVE_SL";
+   if(ObjectFind(0, channelName) < 0 || ObjectFind(0, stopName) < 0) return;
+
+   datetime channelTime = (datetime)ObjectGetInteger(0, channelName, OBJPROP_TIME, 0);
+   double channelPrice  = ObjectGetDouble(0, channelName, OBJPROP_PRICE, 0);
+   double stopPrice     = ObjectGetDouble(0, stopName, OBJPROP_PRICE, 0);
+   string channelText   = ObjectGetString(0, channelName, OBJPROP_TEXT);
+   string stopText      = ObjectGetString(0, stopName, OBJPROP_TEXT);
+
+   TextSetFont(FONT_NAME, -10 * MathMax(7, MathMin(12, InpFontSize)));
+   uint channelWidth = 0, channelHeight = 0, stopWidth = 0, stopHeight = 0;
+   TextGetSize(channelText, channelWidth, channelHeight);
+   TextGetSize(stopText, stopWidth, stopHeight);
+
+   int chartHeight = (int)ChartGetInteger(0, CHART_HEIGHT_IN_PIXELS, 0);
+   double range = ChartGetDouble(0, CHART_PRICE_MAX, 0) -
+                  ChartGetDouble(0, CHART_PRICE_MIN, 0);
+   if(chartHeight <= 0 || range <= 0) return;
+
+   double minPriceGap = ((channelHeight + stopHeight) * 0.5 +
+                         MathMax(3, InpLabelGapPx)) * range / chartHeight;
+   if(MathAbs(channelPrice - stopPrice) >= minPriceGap)
+   {
+      ObjectMove(0, stopName, 0, channelTime, stopPrice);
+      return;
+   }
+
+   int bars = iBars(_Symbol, _Period);
+   int shift = iBarShift(_Symbol, _Period, channelTime);
+   if(bars <= 0 || shift < 0) return;
+
+   int pixelsPerBar = 1 << (int)ChartGetInteger(0, CHART_SCALE);
+   int gap = MathMax(3, InpLabelGapPx);
+   int labelWidth = (int)MathMax(channelWidth, stopWidth);
+   int barsLeft = (int)MathCeil((labelWidth + gap) / (double)pixelsPerBar);
+   int stopShift = MathMin(bars - 1, shift + barsLeft);
+   datetime stopTime = iTime(_Symbol, _Period, stopShift);
+   if(stopTime != 0)
+      ObjectMove(0, stopName, 0, stopTime, stopPrice);
+}
+
 void OnChartEvent(const int id, const long &lparam, const double &dparam, const string &sparam)
 {
    if(id != CHARTEVENT_CHART_CHANGE) return;
    LayoutLabels();
+   LayoutLiveLabels();
    ChartRedraw();
 }
 
@@ -486,6 +531,7 @@ int OnCalculate(const int rates_total, const int prev_calculated,
       else
          ObjectDelete(0, LBL_PREFIX + "LIVE_SL");
    }
+   LayoutLiveLabels();
 
    double n = NBuf[last - 1];
    string side = live.dir > 0 ? "LONG" : (live.dir < 0 ? "SHORT" : "FLAT");
