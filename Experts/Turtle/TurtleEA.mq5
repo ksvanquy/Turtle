@@ -308,6 +308,89 @@ bool TradeSucceeded(const string action, bool requestSucceeded)
    return false;
 }
 
+bool BrokerFillConfirmed(double fill, const string action)
+{
+   uint code = g_trade.ResultRetcode();
+   if(fill <= 0.0)
+   {
+      PrintFormat("TurtleEA: %s accepted without a confirmed fill price",
+                  action);
+      ExecutionResult unavailable;
+      ExecutionResultInitialize(unavailable);
+      TurtleExecutionEvidenceSet(unavailable.evidence,
+                                 UNAVAILABLE,
+                                 BROKER_FILL,
+                                 BROKER_FILL_UNKNOWN,
+                                 iTime(_Symbol, g_timeframe, 0),
+                                 TimeCurrent());
+      unavailable.policy = BROKER_CONFIRMED;
+      unavailable.trace = action + " fill price unavailable";
+      return false;
+   }
+   if(code != TRADE_RETCODE_DONE && code != TRADE_RETCODE_NO_CHANGES)
+   {
+      PrintFormat("TurtleEA: %s fill not confirmed: %u %s",
+                  action, code, g_trade.ResultRetcodeDescription());
+      ExecutionResult unavailable;
+      ExecutionResultInitialize(unavailable);
+      ENUM_EXECUTION_UNAVAILABLE_REASON reason =
+         (code == TRADE_RETCODE_DONE_PARTIAL ||
+          code == TRADE_RETCODE_PLACED)
+         ? BROKER_CONFIRMATION_PENDING
+         : INSUFFICIENT_EVIDENCE;
+      TurtleExecutionEvidenceSet(unavailable.evidence,
+                                 UNAVAILABLE,
+                                 BROKER_FILL,
+                                 reason,
+                                 iTime(_Symbol, g_timeframe, 0),
+                                 TimeCurrent());
+      unavailable.policy = BROKER_CONFIRMED;
+      unavailable.trace = action + " broker confirmation unavailable";
+      return false;
+   }
+   return true;
+}
+
+void RecordBrokerExecution(ENUM_EXECUTION_EVENT_TYPE eventType,
+                           int direction,
+                           int unitIndex,
+                           double level,
+                           double fill,
+                           const ExecutionStateSnapshot &before,
+                           const ExecutionStateSnapshot &after,
+                           ENUM_EXECUTION_EVIDENCE_SOURCE source,
+                           const string trace)
+{
+   ExecutionResult result;
+   ExecutionResultInitialize(result);
+   TurtleExecutionEvidenceSet(result.evidence, VERIFIED, source,
+                              EXECUTION_REASON_NONE,
+                              iTime(_Symbol, g_timeframe, 0),
+                              TimeCurrent());
+   result.policy = BROKER_CONFIRMED;
+   result.stateChanged =
+      TurtleExecutionStateChanged(before, after);
+   TurtleExecutionAppendEvent(result, eventType, direction, unitIndex,
+                              level, fill, TimeCurrent(), before, after);
+   result.trace = trace;
+   if(source == BROKER_FILL)
+   {
+      PrintFormat("TurtleEA execution evidence: %s | %s | %s | deal=%I64u order=%I64u",
+                  ExecutionEvidenceStatusToString(result.evidence.status),
+                  ExecutionEvidenceSourceToString(source),
+                  result.trace,
+                  g_trade.ResultDeal(),
+                  g_trade.ResultOrder());
+   }
+   else
+   {
+      PrintFormat("TurtleEA execution evidence: %s | %s | %s",
+                  ExecutionEvidenceStatusToString(result.evidence.status),
+                  ExecutionEvidenceSourceToString(source),
+                  result.trace);
+   }
+}
+
 bool HasAnyPositionOnSymbol()
 {
    for(int i = PositionsTotal() - 1; i >= 0; i--)
@@ -489,27 +572,66 @@ bool RemoveUnitState(int slot)
 bool CloseUnit(int slot, const string reason)
 {
    if(slot < 0 || slot >= g_state.units) return false;
+   ExecutionStateSnapshot beforeClose;
+   ExecutionStateSnapshot afterClose;
+   TurtleExecutionSnapshotCapture(g_state, beforeClose);
    if(g_marginMode != ACCOUNT_MARGIN_MODE_RETAIL_HEDGING)
    {
       Print("TurtleEA: Netting stop policy closes the entire aggregated position");
       return false;
    }
    if(!CloseHedgingTicket(g_tickets[slot], reason)) return false;
-   return RemoveUnitState(slot);
+   double fill = g_trade.ResultPrice();
+   if(!BrokerFillConfirmed(fill, reason))
+      return false;
+   if(!RemoveUnitState(slot)) return false;
+   TurtleExecutionSnapshotCapture(g_state, afterClose);
+   RecordBrokerExecution(StringFind(reason, "stop") >= 0
+                            ? EXECUTION_STOP : EXECUTION_EXIT,
+                         beforeClose.dir,
+                         slot + 1,
+                         beforeClose.stop[slot],
+                         fill,
+                         beforeClose, afterClose,
+                         BROKER_FILL,
+                         reason);
+   return true;
 }
 
 bool CloseAllManaged(const string reason)
 {
+   ExecutionStateSnapshot beforeClose;
+   ExecutionStateSnapshot afterClose;
+   TurtleExecutionSnapshotCapture(g_state, beforeClose);
    bool ok = true;
+   double closeFill = 0.0;
    if(g_marginMode == ACCOUNT_MARGIN_MODE_RETAIL_HEDGING)
    {
       for(int i = g_state.units - 1; i >= 0; i--)
-         if(!CloseHedgingTicket(g_tickets[i], reason)) ok = false;
+      {
+         if(!CloseHedgingTicket(g_tickets[i], reason))
+         {
+            ok = false;
+            continue;
+         }
+         double fill = g_trade.ResultPrice();
+         if(!BrokerFillConfirmed(fill, reason))
+            ok = false;
+         if(fill > 0.0)
+            closeFill = fill;
+      }
    }
    else if(PositionSelect(_Symbol))
    {
       bool sent = g_trade.PositionClose(_Symbol);
-      if(!TradeSucceeded(reason, sent)) ok = false;
+      if(!TradeSucceeded(reason, sent))
+         ok = false;
+      else
+      {
+         closeFill = g_trade.ResultPrice();
+         if(!BrokerFillConfirmed(closeFill, reason))
+            ok = false;
+      }
    }
    if(!ok)
    {
@@ -517,7 +639,23 @@ bool CloseAllManaged(const string reason)
       return false;
    }
    ClearPositionState();
-   return SaveState();
+   bool saved = SaveState();
+   if(saved)
+   {
+      TurtleExecutionSnapshotCapture(g_state, afterClose);
+      ENUM_EXECUTION_EVIDENCE_SOURCE closeSource =
+         closeFill > 0.0 ? BROKER_FILL : BROKER_STATE;
+      RecordBrokerExecution(StringFind(reason, "stop") >= 0
+                               ? EXECUTION_STOP : EXECUTION_EXIT,
+                            beforeClose.dir,
+                            beforeClose.units,
+                            beforeClose.stop[0],
+                            closeFill,
+                            beforeClose, afterClose,
+                            closeSource,
+                            reason);
+   }
+   return saved;
 }
 
 void EmergencyClose(const string reason)
@@ -548,8 +686,26 @@ bool ReconcilePositions(const MqlTick &tick)
          if(IsStopReached(g_state.dir, ProtectiveStop(), tick))
          {
             Print("TurtleEA: netting position was closed by its protective stop while offline");
+            ExecutionStateSnapshot beforeReconcile;
+            ExecutionStateSnapshot afterReconcile;
+            TurtleExecutionSnapshotCapture(g_state, beforeReconcile);
+            int reconcileDirection = g_state.dir;
+            double reconcileStop = ProtectiveStop();
             ClearPositionState();
-            return SaveState();
+            bool saved = SaveState();
+            if(saved)
+            {
+               TurtleExecutionSnapshotCapture(g_state, afterReconcile);
+               RecordBrokerExecution(EXECUTION_STOP,
+                                    reconcileDirection,
+                                    beforeReconcile.units,
+                                    reconcileStop,
+                                    reconcileStop,
+                                    beforeReconcile, afterReconcile,
+                                    BROKER_STATE,
+                                    "offline netting stop reconcile");
+            }
+            return saved;
          }
          Halt("saved netting position is missing or was closed outside the EA");
          return false;
@@ -589,7 +745,22 @@ bool ReconcilePositions(const MqlTick &tick)
             return false;
          }
          PrintFormat("TurtleEA: Unit %d stop was executed by broker", g_unitIds[slot]);
+         ExecutionStateSnapshot beforeReconcile;
+         ExecutionStateSnapshot afterReconcile;
+         TurtleExecutionSnapshotCapture(g_state, beforeReconcile);
+         int reconcileDirection = g_state.dir;
+         double reconcileStop = g_state.stop[slot];
+         int reconcileUnitId = g_unitIds[slot];
          if(!RemoveUnitState(slot)) return false;
+         TurtleExecutionSnapshotCapture(g_state, afterReconcile);
+         RecordBrokerExecution(EXECUTION_STOP,
+                              reconcileDirection,
+                              reconcileUnitId,
+                              reconcileStop,
+                              reconcileStop,
+                              beforeReconcile, afterReconcile,
+                              BROKER_STATE,
+                              "offline hedging stop reconcile");
          continue;
       }
       if(direction != g_state.dir ||
@@ -690,6 +861,7 @@ bool WarmupVirtualState()
    params.allowSameBarReversal = false;
    params.strictEntryBar = InpStrictEntryBar;
    params.tick = SymbolInfoDouble(_Symbol, SYMBOL_TRADE_TICK_SIZE);
+   params.executionPolicy = BROKER_CONFIRMED;
    int processed = 0;
 
    for(int i = FAILSAFE; i < count; i++)
@@ -785,6 +957,10 @@ bool SaveOnStartupState(bool hasSavedState)
 
 bool OpenEntry(int direction, bool failsafe)
 {
+   ExecutionStateSnapshot beforeEntry;
+   ExecutionStateSnapshot afterEntry;
+   TurtleExecutionSnapshotCapture(g_state, beforeEntry);
+
    if(!InpEnableTrading)
    {
       PrintFormat("TurtleEA signal only (trading disabled): %s%s",
@@ -816,7 +992,7 @@ bool OpenEntry(int direction, bool failsafe)
       return false;
 
    double fill = g_trade.ResultPrice();
-   if(fill <= 0.0)
+   if(!BrokerFillConfirmed(fill, direction > 0 ? "BUY entry" : "SELL entry"))
    {
       Halt("entry was accepted without a valid fill price");
       return false;
@@ -841,6 +1017,12 @@ bool OpenEntry(int direction, bool failsafe)
          return false;
       }
    }
+   TurtleExecutionSnapshotCapture(g_state, afterEntry);
+   RecordBrokerExecution(EXECUTION_ENTRY, direction, 1,
+                         initialStop, fill,
+                         beforeEntry, afterEntry,
+                         BROKER_FILL,
+                         "entry broker fill confirmed");
    if(!SaveState())
    {
       EmergencyClose("could not persist state after entry");
@@ -859,6 +1041,10 @@ bool OpenEntry(int direction, bool failsafe)
 
 bool AddUnit()
 {
+   ExecutionStateSnapshot beforeAdd;
+   ExecutionStateSnapshot afterAdd;
+   TurtleExecutionSnapshotCapture(g_state, beforeAdd);
+
    if(!InpEnableTrading || g_state.units <= 0 || g_state.units >= MAX_UNITS ||
       g_state.reduced) return false;
 
@@ -885,7 +1071,7 @@ bool AddUnit()
    if(!TradeSucceeded("add Unit", sent)) return false;
 
    double fill = g_trade.ResultPrice();
-   if(fill <= 0.0)
+   if(!BrokerFillConfirmed(fill, "add Unit"))
    {
       Halt("add was accepted without a valid fill price");
       return false;
@@ -909,6 +1095,12 @@ bool AddUnit()
          return false;
       }
    }
+   TurtleExecutionSnapshotCapture(g_state, afterAdd);
+   RecordBrokerExecution(EXECUTION_ADD, g_state.dir, g_state.units,
+                         fill, fill,
+                         beforeAdd, afterAdd,
+                         BROKER_FILL,
+                         "add Unit broker fill confirmed");
    if(!SaveState())
    {
       EmergencyClose("could not persist state after add");

@@ -1,6 +1,7 @@
 #ifndef TURTLE_TEST_SUPPORT_MQH
 #define TURTLE_TEST_SUPPORT_MQH
 
+#include <Turtle\Domain\ExecutionTypes.mqh>
 #include <Turtle\Engine\TurtleEngine.mqh>
 #include <Turtle\Risk\UnitSizing.mqh>
 
@@ -29,6 +30,8 @@ void InitParams(TurtleParams &p, ENUM_TURTLE system, bool strict = true)
    p.allowSameBarReversal = false;
    p.strictEntryBar = strict;
    p.tick = 0.01;
+   p.executionPolicy = CONSERVATIVE_BACKTEST;
+   p.executionMode = EXECUTION_MODE_PRESENT;
 }
 
 void InitPrimary(double &h[], double &l[], double &c[])

@@ -32,6 +32,10 @@ Trước khi đủ 20 nến, N không có giá trị.
   - breakout trước đó thua thì breakout 20 nến kế tiếp được nhận;
   - breakout 20 nến bị bỏ qua vẫn có thể tạo tín hiệu Failsafe 55.
 - Khi một nến có cả breakout mua và bán theo OHLC, entry không được giả định thứ tự.
+- Khi Entry, Add, Stop hoặc Exit giao nhau trong cùng M1, thứ tự chỉ được ghi
+  nếu có evidence verified. OHLC-only không được dùng để chọn một sequence
+  ngầm. Chính sách và evidence tuân theo
+  [Execution Semantics Blueprint](../blueprints/execution-semantics-blueprint.md).
 
 ## Unit và Add
 

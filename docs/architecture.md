@@ -15,6 +15,8 @@ Các luồng dùng chung logic domain/engine trong `Include/Turtle/`; phần ada
 ### Domain
 
 - `Domain/TurtleTypes.mqh`: enum System và tham số runtime chung.
+- `Domain/ExecutionTypes.mqh`: evidence status/source, policy, unavailable reason,
+  ExecutionEvent và ExecutionResult.
 - `Domain/TurtleRules.mqh`: độ dài kênh, chu kỳ N, số Unit tối đa và mốc Failsafe.
 - `Domain/TurtleState.mqh`: trạng thái vị thế, lệnh virtual và kết quả của một nến.
 
@@ -30,10 +32,20 @@ Các hàm này chỉ nhận dữ liệu OHLC hoặc giá trị đã nạp.
 ### Engine
 
 - `Engine/TurtleEngine.mqh`: điều phối vòng đời Entry, Add, Stop, Exit và đảo chiều.
+- `Engine/ExecutionResolver.mqh`: chuyển market evidence thành ExecutionResult
+  hoặc kết quả không xác định.
 - `Engine/VirtualTrade.mqh`: mô phỏng lệnh virtual System 1 để xác định breakout kế tiếp được nhận hay bỏ qua.
 - `Engine/PositionManager.mqh`: thao tác giảm Unit và ghi kết quả stop.
 
 Engine không trực tiếp gọi order trade API hoặc buffer indicator.
+TurtleEngine không suy ra thứ tự giữa các event sau khi đã nhận dữ liệu;
+thứ tự thuộc ExecutionResolver hoặc broker confirmation.
+
+Legacy primary-bar OHLC-only step không được compile mặc định.
+`TurtleStepLegacyOHLCOnly` chỉ tồn tại khi
+`TURTLE_ALLOW_LEGACY_OHLC_ONLY` được define rõ ràng, và không được adapter
+indicator/EA gọi. `TurtleStepM1` là compatibility primitive; production path
+dùng `TurtleStepM1Resolved`.
 
 ### Risk
 

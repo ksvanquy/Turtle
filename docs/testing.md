@@ -18,6 +18,7 @@ Tài liệu này quy định cách chạy test và tiêu chí nghiệm thu.
 | `TestDonchian.mq5` | kênh 20/55 và Exit 10/20, loại trừ nến hiện tại |
 | `TestUnitSizing.mq5` | công thức lot, tick, volume step/min/max |
 | `TestTurtleRules.mq5` | độ dài kênh, Failsafe và Unit limit |
+| `TestExecutionTypes.mq5` | enum, evidence/result initialization và text trace |
 
 Test unit không gọi lệnh broker.
 
@@ -30,6 +31,29 @@ Test unit không gọi lệnh broker.
 | `TestStop.mq5` | stop một phần, Exit kênh, reversal |
 | `TestAmbiguousOHLC.mq5` | gap, OHLC cùng nến, M1 mismatch và empty history |
 | `TestVirtualTrade.mq5` | virtual System 1 qua M1 và live tick |
+
+## Execution semantics
+
+Các scenario bắt buộc cho execution semantics được định nghĩa trong
+[Execution Semantics Blueprint](../blueprints/execution-semantics-blueprint.md):
+TC203–TC215.
+
+Test execution phải assert:
+
+- evidence status;
+- evidence source;
+- unavailable reason;
+- policy được áp dụng;
+- state trước/sau;
+- execution events được tạo ra.
+
+Không test nào được mặc định `Entry -> Stop` hoặc `Add -> Stop` chỉ vì OHLC
+chứa các mức liên quan. Test OHLC legacy phải ghi rõ đó là legacy policy,
+không chứng minh fill thực tế.
+
+Test của compatibility primitive `TurtleStepM1` không thay thế test của
+`TurtleStepM1Resolved`; test semantics bắt buộc phải chạy resolver và assert
+evidence/policy trước khi state được mutate.
 
 ## Chạy trong MetaTrader 5
 
@@ -57,6 +81,8 @@ Checklist bắt buộc:
 - indicator xử lý thiếu M1 và mismatch OHLC;
 - timeframe đổi không giữ state sai;
 - live tick xác định Entry/Stop thay vì primary OHLC;
+- broker fill/deal xác nhận trước khi EA advance state;
+- request/partial/placed không được ghi là fill verified;
 - stop/freeze level không đủ thì không gửi lệnh;
 - Hedge và Netting quản lý position đúng;
 - restart/reattach không nhận position ngoài state;
