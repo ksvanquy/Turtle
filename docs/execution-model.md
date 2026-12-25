@@ -20,9 +20,9 @@ Trình tự:
 5. Replay từng M1 theo sequence verified hoặc conservative policy.
 6. Chặn replay khi dữ liệu không đủ hoặc không khớp.
 
-`TurtleEngine` cung cấp `TurtleStepM1Resolved` để chạy resolver trước legacy
-M1 replay. `TurtleStepM1` chỉ được giữ cho callers legacy/test; nó không được
-dùng làm integration path mặc định cho indicator.
+`TurtleEngine` cung cấp `TurtleReplayM1Public` để chạy resolver và M1 replay.
+`TurtleStepM1` chỉ được giữ cho compatibility/test; nó không được dùng làm
+production integration path cho indicator.
 
 Primary-bar OHLC-only `TurtleStepLegacyOHLCOnly` không được compile mặc định
 vì macro `TURTLE_ALLOW_LEGACY_OHLC_ONLY` không được define. Indicator và EA không có quyền

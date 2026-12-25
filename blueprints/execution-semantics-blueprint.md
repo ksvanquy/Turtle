@@ -291,15 +291,27 @@ Gap được coi là evidence xác định khi mức mở cửa đã vượt qua
 ``` text
 Include/Turtle/
 ├── Domain/
-│   └── ExecutionTypes.mqh
+│   ├── ExecutionTypes.mqh
+│   └── TurtleState.mqh
 └── Engine/
-    └── ExecutionResolver.mqh
+    ├── TurtleEngine.mqh
+    ├── ExecutionResolver.mqh
+    ├── ExecutionEventBuilder.mqh
+    ├── TurtleM1Replay.mqh
+    ├── TurtleHistoricalReplay.mqh
+    └── TurtleM1ReplayCompatibility.mqh
 ```
 
 -   `ExecutionTypes.mqh`: định nghĩa evidence status, source, policy,
     unavailable reason, event và resolver result.
 -   `ExecutionResolver.mqh`: phân tích dữ liệu đầu vào, xác định sự kiện
     và mức độ tin cậy.
+-   `ExecutionEventBuilder.mqh`: duy nhất xây snapshot, so sánh state và
+    append ExecutionEvent.
+-   `TurtleM1Replay.mqh`: apply resolved M1 replay và tạo execution result.
+-   `TurtleHistoricalReplay.mqh`: visualization OHLC-only, không xác nhận fill.
+-   `TurtleM1ReplayCompatibility.mqh`: primitive test-only, không là
+    production public API.
 -   `TurtleEngine.mqh`: cập nhật state theo ExecutionResult hợp lệ.
 -   `TurtleEA.mq5`: tiếp nhận và phản ánh xác nhận giao dịch từ broker.
 

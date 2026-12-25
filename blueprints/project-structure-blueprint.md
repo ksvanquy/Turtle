@@ -37,6 +37,7 @@ Turtle/
 │       │   ├── TurtleEngine.mqh
 │       │   ├── ExecutionResolver.mqh
 │       │   ├── ExecutionEventBuilder.mqh
+│       │   ├── TurtleM1Replay.mqh
 │       │   ├── TurtleHistoricalReplay.mqh
 │       │   ├── TurtleM1ReplayCompatibility.mqh
 │       │   ├── VirtualTrade.mqh
@@ -137,12 +138,20 @@ Chỉ gồm public facade và orchestration:
 - `TurtleReplayHistoricalPublic`;
 - `TurtleReplayM1Public`;
 - `TurtleRecordBrokerExecutionPublic`;
-- state snapshot helper;
-- execution event append helper;
 - M1 aggregation compatibility check.
 
 `TurtleEngine.mqh` không chứa implementation OHLC state machine hoặc
-M1 primitive state machine.
+M1 primitive state machine. State snapshot, so sánh state trước/sau và
+execution event được cung cấp bởi `ExecutionEventBuilder.mqh`.
+
+#### ExecutionEventBuilder.mqh
+
+- capture `ExecutionStateSnapshot`;
+- so sánh snapshot trước/sau;
+- append `ExecutionEvent` vào `ExecutionResult`;
+- là helper duy nhất cho snapshot/event trong Engine.
+- Engine, M1 Replay và Broker record phải dùng helper này; không duplicate
+  implementation.
 
 #### ExecutionResolver.mqh
 
@@ -158,6 +167,13 @@ M1 primitive state machine.
 - đánh dấu evidence `PRIMARY_OHLC/AMBIGUOUS`;
 - không xem là fill thực;
 - không được adapter live EA gọi.
+
+#### TurtleM1Replay.mqh
+
+- apply resolved M1 replay;
+- mutate Turtle State chỉ sau evidence cho phép;
+- dùng `ExecutionEventBuilder.mqh` để snapshot và append event;
+- trả ExecutionResult cho public `TurtleReplayM1Public`.
 
 #### TurtleM1ReplayCompatibility.mqh
 
@@ -310,9 +326,9 @@ Adapter không được gọi:
 
 - `TurtleHistoricalReplayStep`;
 - `TurtleStepM1`;
-- `TurtleStepM1Resolved`;
 - `TurtleExecutionSnapshotCapture`;
 - `TurtleExecutionAppendEvent`;
+- `TurtleExecutionStateChanged`;
 - persistence/global variable implementation nội bộ.
 
 Các hàm internal có thể tồn tại trong Engine module nhưng không là public
@@ -347,7 +363,9 @@ Một module chỉ được mutate một loại state:
 | Module | State được mutate |
 |---|---|
 | ExecutionResolver | không mutate Turtle State |
-| TurtleEngine/M1Resolved | Turtle State và ExecutionResult |
+| TurtleEngine | public facade, execution event và ExecutionResult |
+| TurtleM1Replay | Turtle State và ExecutionResult cho replay M1 |
+| ExecutionEventBuilder | không mutate Turtle State; tạo snapshot/event |
 | HistoricalReplay | visualization State |
 | EA live | broker-confirmed Turtle State |
 | Persistence | snapshot serialization |

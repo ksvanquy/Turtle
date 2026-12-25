@@ -62,7 +62,7 @@ chứa các mức liên quan. Test OHLC legacy phải ghi rõ đó là legacy po
 không chứng minh fill thực tế.
 
 Test của compatibility primitive `TurtleStepM1` không thay thế test của
-`TurtleStepM1Resolved`; test semantics bắt buộc phải chạy resolver và assert
+`TurtleReplayM1Public`; test semantics bắt buộc phải chạy resolver và assert
 evidence/policy trước khi state được mutate.
 
 ## Chạy trong MetaTrader 5

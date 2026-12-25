@@ -38,14 +38,14 @@ Các hàm này chỉ nhận dữ liệu OHLC hoặc giá trị đã nạp.
 - `Engine/TurtleEngine.mqh`: điều phối vòng đời Entry, Add, Stop, Exit và đảo chiều.
 - `Engine/ExecutionEventBuilder.mqh`: capture state snapshot, so sánh trước/sau
   và append ExecutionEvent chung.
+- `Engine/TurtleM1Replay.mqh`: resolved M1 replay, state mutation và execution
+  result.
 - `Engine/TurtleHistoricalReplay.mqh`: replay OHLC visualization cho mode
   HISTORICAL.
 - `Engine/TurtleM1ReplayCompatibility.mqh`: primitive M1 compatibility cho test
   cũ; production adapter dùng public M1 replay API.
 - `Engine/ExecutionResolver.mqh`: chuyển market evidence thành ExecutionResult
   hoặc kết quả không xác định.
-- `Engine/ExecutionEventBuilder.mqh`: snapshot state trước/sau, so sánh thay đổi
-  và append ExecutionEvent dùng chung cho replay/broker.
 - `Engine/VirtualTrade.mqh`: mô phỏng lệnh virtual System 1 để xác định breakout kế tiếp được nhận hay bỏ qua.
 - `Engine/PositionManager.mqh`: thao tác giảm Unit và ghi kết quả stop.
 
@@ -77,11 +77,11 @@ OHLC historical implementation đã được tách khỏi `TurtleEngine.mqh` san
 `Engine/TurtleM1ReplayCompatibility.mqh`. `TurtleEngine.mqh` chỉ orchestrate
 resolver, public replay và execution event.
 
-Legacy primary-bar OHLC-only step không được compile mặc định.
-`TurtleStepLegacyOHLCOnly` chỉ tồn tại khi
-`TURTLE_ALLOW_LEGACY_OHLC_ONLY` được define rõ ràng, và không được adapter
-indicator/EA gọi. `TurtleStepM1` là compatibility primitive; production path
-dùng `TurtleStepM1Resolved`.
+Legacy M1 primitive `TurtleStepM1` chỉ dùng cho test compatibility.
+Adapter production phải dùng `TurtleReplayM1Public`.
+OHLC historical visualization nằm riêng trong
+`TurtleHistoricalReplay.mqh` và được gọi qua `TurtleReplayHistoricalPublic`;
+không được báo là broker fill thực.
 
 ### Risk
 
