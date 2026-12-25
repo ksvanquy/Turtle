@@ -1,0 +1,418 @@
+//@version=6
+indicator("Turtle Trading System", overlay = true, max_lines_count = 500, max_labels_count = 500)
+
+string system = input.string("System 1", "System", options = ["System 1", "System 2"], display = display.none)
+float riskPercent = input.float(1.0, "Risk percent", minval = 0.0, step = 0.1, display = display.none)
+float accountEquity = input.float(10000.0, "Equity for 1 Unit estimate", minval = 0.0, display = display.none)
+bool enableAlerts = input.bool(true, "Enable alerts", display = display.none)
+bool allowSameBarReversal = input.bool(true, "Allow same-bar reversal", display = display.none)
+bool strictEntryBar = input.bool(true, "Stop on entry/add bar uses wick", display = display.none)
+string labelMode = input.string("Smart", "Event label mode", options = ["Smart", "Minimal", "Off"], display = display.none)
+bool showStatusPanel = input.bool(false, "Show status panel", display = display.none)
+bool showFailsafeChannel = input.bool(false, "Show 55D failsafe channel", display = display.none)
+bool showLabels = labelMode != "Off"
+
+int nPeriod = 20
+int maxUnits = 4
+int failsafeLength = 55
+bool isSystem1 = system == "System 1"
+int entryLength = isSystem1 ? 20 : 55
+int exitLength = isSystem1 ? 10 : 20
+float tickSize = syminfo.mintick
+
+var array<label> hoverTooltips = array.new_label()
+var array<label> eventLabels = array.new_label()
+var array<int> eventLabelIndexes = array.new_int()
+var array<float> eventLabelPrices = array.new_float()
+var line stopLine = na
+var int positionStartIndex = na
+f_addHoverTooltip(string tooltipText, int markerTime, float markerPrice) =>
+    label hoverTarget = label.new(
+      x = markerTime,
+      y = markerPrice,
+      text = "●",
+      tooltip = tooltipText,
+      xloc = xloc.bar_time,
+      yloc = yloc.price,
+      color = color.new(color.black, 100),
+      textcolor = color.new(color.white, 100),
+      style = label.style_none,
+      size = size.large)
+    array.push(hoverTooltips, hoverTarget)
+    if array.size(hoverTooltips) > 450
+        label.delete(array.shift(hoverTooltips))
+    hoverTarget
+f_addEventLabel(string labelText, float labelPrice, color labelColor, string labelTooltip, int verticalDirection, string setupLabelMode) =>
+    if setupLabelMode != "Off"
+        float candidateY = labelPrice
+        int sameBarLabelCount = 0
+        int existingCount = array.size(eventLabelIndexes)
+        if existingCount > 0
+            for i = 0 to existingCount - 1
+                if array.get(eventLabelIndexes, i) == bar_index
+                    sameBarLabelCount += 1
+        int labelIndex = bar_index + 1 + sameBarLabelCount
+        if setupLabelMode == "Smart"
+            label eventLabel = label.new(
+              x = labelIndex,
+              y = candidateY,
+              text = labelText,
+              tooltip = labelTooltip,
+              xloc = xloc.bar_index,
+              yloc = yloc.price,
+              style = label.style_none,
+              textcolor = labelColor,
+              size = size.small)
+            array.push(eventLabels, eventLabel)
+            array.push(eventLabelIndexes, bar_index)
+            array.push(eventLabelPrices, candidateY)
+            if array.size(eventLabels) > 450
+                label.delete(array.shift(eventLabels))
+                array.shift(eventLabelIndexes)
+                array.shift(eventLabelPrices)
+
+float trueRange = ta.tr(true)
+float initialN = ta.sma(trueRange, nPeriod)
+var float nValue = na
+if bar_index == nPeriod
+    nValue := initialN
+else if bar_index > nPeriod and not na(nValue[1])
+    nValue := (nPeriod - 1) * nValue[1] / nPeriod + trueRange / nPeriod
+
+float entryHigh = ta.highest(high[1], entryLength)
+float entryLow = ta.lowest(low[1], entryLength)
+float exitHigh = ta.highest(high[1], exitLength)
+float exitLow = ta.lowest(low[1], exitLength)
+float failsafeHigh = ta.highest(high[1], failsafeLength)
+float failsafeLow = ta.lowest(low[1], failsafeLength)
+float n = nValue[1]
+
+var int positionDirection = 0
+var int positionUnits = 0
+var bool reduced = false
+var bool isFailsafePosition = false
+var int setupSequence = 0
+var float positionN = na
+var float lastFill = na
+var array<float> stops = array.new_float(4, na)
+
+var bool virtualActive = false
+var int virtualDirection = 0
+var float virtualEntry = na
+var float virtualStop = na
+var bool virtualLastWin = false
+var bool virtualHasHistory = false
+
+bool buySignal = false
+bool sellSignal = false
+bool addSignal = false
+bool exitSignal = false
+bool stopSignal = false
+bool channelExitSignal = false
+float addPrice = na
+float stopPrice = na
+float channelExitPrice = na
+int exitDirection = 0
+float entryPrice = na
+bool exitedThisBar = false
+
+bool channelsReady = bar_index >= failsafeLength
+bool ready = channelsReady and not na(n)
+if ready
+    bool upBreak = high > entryHigh
+    bool downBreak = low < entryLow
+    if upBreak and downBreak
+        upBreak := entryHigh - open <= open - entryLow
+        downBreak := not upBreak
+
+    int breakoutDirection = upBreak ? 1 : downBreak ? -1 : 0
+    float breakoutPrice = breakoutDirection > 0 ? math.max(open, entryHigh + tickSize) :
+      breakoutDirection < 0 ? math.min(open, entryLow - tickSize) : na
+
+    bool skipSystem1 = false
+    if isSystem1
+        if virtualActive
+            float virtualChannel = virtualDirection > 0 ? exitLow : exitHigh
+            bool virtualStopHit = virtualDirection > 0 ? low <= virtualStop : high >= virtualStop
+            bool virtualChannelHit = virtualDirection > 0 ? low < virtualChannel : high > virtualChannel
+            if virtualStopHit or virtualChannelHit
+                bool virtualByStop = virtualStopHit and
+                  (not virtualChannelHit or virtualDirection * (virtualStop - virtualChannel) >= 0)
+                float virtualLevel = virtualByStop ? virtualStop : virtualChannel - virtualDirection * tickSize
+                float virtualExit = virtualDirection > 0 ? math.min(open, virtualLevel) : math.max(open, virtualLevel)
+                virtualLastWin := virtualDirection * (virtualExit - virtualEntry) > 0.0
+                virtualHasHistory := true
+                virtualActive := false
+                virtualDirection := 0
+
+        skipSystem1 := virtualHasHistory and virtualLastWin
+
+        if not virtualActive and breakoutDirection != 0
+            virtualActive := true
+            virtualDirection := breakoutDirection
+            virtualEntry := breakoutPrice
+            virtualStop := breakoutPrice - breakoutDirection * 2.0 * n
+
+            if strictEntryBar and (breakoutDirection > 0 ? low <= virtualStop : high >= virtualStop)
+                virtualLastWin := false
+                virtualHasHistory := true
+                virtualActive := false
+                virtualDirection := 0
+
+    if positionDirection != 0
+        exitDirection := positionDirection
+        float channel = positionDirection > 0 ? exitLow : exitHigh
+        bool channelHit = positionDirection > 0 ? low < channel : high > channel
+
+        while positionUnits > 0
+            float stop = array.get(stops, positionUnits - 1)
+            bool stopHit = positionDirection > 0 ? low <= stop : high >= stop
+            if not stopHit and not channelHit
+                break
+
+            bool byStop = stopHit and
+              (not channelHit or positionDirection * (stop - channel) >= 0)
+            float level = byStop ? stop : channel - positionDirection * tickSize
+            float fillPrice = positionDirection > 0 ? math.min(open, level) : math.max(open, level)
+            exitSignal := true
+
+            if byStop
+                stopSignal := true
+                stopPrice := fillPrice
+                positionUnits -= 1
+                reduced := true
+            else
+                channelExitSignal := true
+                channelExitPrice := fillPrice
+                positionUnits := 0
+
+        if positionUnits == 0
+            positionDirection := 0
+            isFailsafePosition := false
+            positionStartIndex := na
+            exitedThisBar := true
+
+    bool canEnter = positionDirection == 0 and (not exitedThisBar or allowSameBarReversal)
+    if canEnter
+        int direction = 0
+        float fillPrice = na
+        bool failsafeEntry = false
+
+        if isSystem1
+            if breakoutDirection != 0 and not skipSystem1
+                direction := breakoutDirection
+                fillPrice := breakoutPrice
+            else if breakoutDirection != 0 and skipSystem1
+                if breakoutDirection > 0 and high > failsafeHigh
+                    direction := 1
+                    fillPrice := math.max(open, failsafeHigh + tickSize)
+                    failsafeEntry := true
+                else if breakoutDirection < 0 and low < failsafeLow
+                    direction := -1
+                    fillPrice := math.min(open, failsafeLow - tickSize)
+                    failsafeEntry := true
+        else if breakoutDirection != 0
+            direction := breakoutDirection
+            fillPrice := breakoutPrice
+
+        if exitedThisBar and direction == exitDirection
+            direction := 0
+
+        if direction != 0
+            positionDirection := direction
+            positionUnits := 1
+            setupSequence += 1
+            reduced := false
+            isFailsafePosition := failsafeEntry
+            positionN := n
+            lastFill := fillPrice
+            positionStartIndex := bar_index
+            array.set(stops, 0, fillPrice - direction * 2.0 * positionN)
+            entryPrice := fillPrice
+            buySignal := direction > 0
+            sellSignal := direction < 0
+
+    while positionDirection != 0 and not reduced and positionUnits < maxUnits
+        float addLevel = lastFill + positionDirection * 0.5 * positionN
+        bool addTouched = positionDirection > 0 ? high >= addLevel : low <= addLevel
+        if not addTouched
+            break
+
+        float fillPrice = positionDirection > 0 ? math.max(open, addLevel) : math.min(open, addLevel)
+        if positionUnits > 0
+            for k = 0 to positionUnits - 1
+                array.set(stops, k, array.get(stops, k) + positionDirection * 0.5 * positionN)
+        array.set(stops, positionUnits, fillPrice - positionDirection * 2.0 * positionN)
+        lastFill := fillPrice
+        positionUnits += 1
+        addSignal := true
+        addPrice := fillPrice
+
+    bool newFill = not na(entryPrice) or not na(addPrice)
+    while positionDirection != 0
+        float stop = array.get(stops, positionUnits - 1)
+        float testPrice = close
+        if strictEntryBar and newFill
+            testPrice := positionDirection > 0 ? low : high
+        if positionDirection * (testPrice - stop) > 0
+            break
+
+        exitDirection := positionDirection
+        stopPrice := stop
+        stopSignal := true
+        exitSignal := true
+        positionUnits -= 1
+        reduced := true
+        if positionUnits == 0
+            positionDirection := 0
+            isFailsafePosition := false
+            positionStartIndex := na
+
+entryHighPlot = plot(channelsReady ? entryHigh : na, "Entry High", color = color.rgb(41, 98, 255),
+  style = plot.style_stepline, linewidth = 1,
+  display = display.all - display.status_line)
+entryLowPlot = plot(channelsReady ? entryLow : na, "Entry Low", color = color.rgb(41, 98, 255),
+  style = plot.style_stepline, linewidth = 1,
+  display = display.all - display.status_line)
+fill(entryHighPlot, entryLowPlot, color.new(color.rgb(41, 98, 255), 94),
+  title = "Entry Channel")
+exitHighPlot = plot(channelsReady ? exitHigh : na, "Exit High", color = color.rgb(255, 152, 0),
+  style = plot.style_stepline, linewidth = 1,
+  display = display.all - display.status_line)
+exitLowPlot = plot(channelsReady ? exitLow : na, "Exit Low", color = color.rgb(255, 152, 0),
+  style = plot.style_stepline, linewidth = 1,
+  display = display.all - display.status_line)
+fill(exitHighPlot, exitLowPlot, color.new(color.rgb(255, 152, 0), 94),
+  title = "Exit Channel")
+plot(showFailsafeChannel and channelsReady ? failsafeHigh : na, "Failsafe 55 High",
+  color = color.new(color.rgb(41, 98, 255), 55), style = plot.style_linebr,
+  linewidth = 1, display = display.all - display.status_line)
+plot(showFailsafeChannel and channelsReady ? failsafeLow : na, "Failsafe 55 Low",
+  color = color.new(color.rgb(41, 98, 255), 55), style = plot.style_linebr,
+  linewidth = 1, display = display.all - display.status_line)
+
+float markerOffset = math.max(nz(n, tickSize * 8) * 0.1, tickSize * 8)
+float buyMarkerPrice = low - markerOffset
+float sellMarkerPrice = high + markerOffset
+plotshape(buySignal ? buyMarkerPrice : na, "Buy Marker",
+  style = shape.triangleup, location = location.absolute,
+  color = color.rgb(38, 166, 154),
+  size = size.tiny,
+  display = display.all - display.status_line)
+plotshape(sellSignal ? sellMarkerPrice : na, "Sell Marker",
+  style = shape.triangledown, location = location.absolute,
+  color = color.rgb(239, 83, 80),
+  size = size.tiny,
+  display = display.all - display.status_line)
+
+float drawStop = positionDirection != 0 ? array.get(stops, positionUnits - 1) : na
+plot(drawStop, "Stop 2N", color = color.rgb(239, 83, 80),
+  linewidth = 1, style = plot.style_linebr,
+  display = display.all - display.status_line)
+plotshape(stopSignal ? stopPrice : na, "Stop Marker",
+  style = shape.xcross, location = location.absolute,
+  color = color.rgb(239, 83, 80), size = size.tiny,
+  display = display.all - display.status_line)
+plotshape(channelExitSignal ? channelExitPrice : na, "Exit Marker",
+  style = shape.xcross, location = location.absolute,
+  color = color.rgb(255, 152, 0), size = size.tiny,
+  display = display.all - display.status_line)
+if positionDirection != 0 and not na(drawStop)
+    if na(stopLine)
+        stopLine := line.new(
+          x1 = positionStartIndex,
+          y1 = drawStop,
+          x2 = bar_index + 1,
+          y2 = drawStop,
+          xloc = xloc.bar_index,
+          extend = extend.right,
+          style = line.style_solid,
+          color = color.rgb(239, 83, 80),
+          width = 1)
+    else
+        line.set_xy1(stopLine, positionStartIndex, drawStop)
+        line.set_xy2(stopLine, bar_index + 1, drawStop)
+else
+    if not na(stopLine)
+        line.delete(stopLine)
+        stopLine := na
+
+if buySignal
+    string buyTooltip = "BUY\nPrice: " + str.tostring(entryPrice, format.mintick) +
+      "\nN: " + str.tostring(n, format.mintick)
+    if positionDirection != 0
+        buyTooltip += "\nStop 2N: " + str.tostring(array.get(stops, positionUnits - 1), format.mintick)
+    f_addHoverTooltip(buyTooltip, time, buyMarkerPrice)
+    string buyLabel = "S" + str.tostring(setupSequence) + " " +
+      (isFailsafePosition ? "FS55 " : "") + "1U"
+    f_addEventLabel(buyLabel, entryPrice, color.rgb(38, 166, 154), buyTooltip, -1, labelMode)
+if sellSignal
+    string sellTooltip = "SELL\nPrice: " + str.tostring(entryPrice, format.mintick) +
+      "\nN: " + str.tostring(n, format.mintick)
+    if positionDirection != 0
+        sellTooltip += "\nStop 2N: " + str.tostring(array.get(stops, positionUnits - 1), format.mintick)
+    f_addHoverTooltip(sellTooltip, time, sellMarkerPrice)
+    string sellLabel = "S" + str.tostring(setupSequence) + " " +
+      (isFailsafePosition ? "FS55 " : "") + "1U"
+    f_addEventLabel(sellLabel, entryPrice, color.rgb(239, 83, 80), sellTooltip, 1, labelMode)
+if addSignal
+    string addTooltip = "ADD UNIT\nPrice: " + str.tostring(addPrice, format.mintick) +
+      "\nUnits: " + str.tostring(positionUnits) +
+      "\nN: " + str.tostring(n, format.mintick)
+    if positionDirection != 0
+        addTooltip += "\nStop 2N: " + str.tostring(array.get(stops, positionUnits - 1), format.mintick)
+    f_addHoverTooltip(addTooltip, time, addPrice)
+    string addLabel = "S" + str.tostring(setupSequence) + " " +
+      str.tostring(positionUnits) + "U"
+    f_addEventLabel(addLabel, addPrice, positionDirection > 0 ? color.rgb(38, 166, 154) : color.rgb(239, 83, 80), addTooltip, positionDirection > 0 ? -1 : 1, labelMode)
+if stopSignal
+    string stopTooltip = "STOP\nPrice: " + str.tostring(stopPrice, format.mintick) +
+      "\nUnits remaining: " + str.tostring(positionUnits) +
+      "\nN: " + str.tostring(n, format.mintick)
+    f_addHoverTooltip(stopTooltip, time, stopPrice)
+    string stopLabel = "S" + str.tostring(setupSequence) + " STOP 2N @" +
+      str.tostring(stopPrice, format.mintick) +
+      (positionUnits > 0 ? " " + str.tostring(positionUnits) + "U left" : " FLAT")
+    f_addEventLabel(stopLabel, stopPrice, color.rgb(233, 30, 99), stopTooltip, positionDirection > 0 ? -1 : 1, labelMode)
+if channelExitSignal
+    string channelExitTooltip = (isSystem1 ? "CHANNEL EXIT 10D" : "CHANNEL EXIT 20D") +
+      "\nPrice: " + str.tostring(channelExitPrice, format.mintick) +
+      "\nUnits remaining: " + str.tostring(positionUnits) +
+      "\nN: " + str.tostring(n, format.mintick)
+    f_addHoverTooltip(channelExitTooltip, time, channelExitPrice)
+    string channelExitLabel = "S" + str.tostring(setupSequence) + " " +
+      (isSystem1 ? "EXIT 10D " : "EXIT 20D ") + str.tostring(channelExitPrice, format.mintick)
+    f_addEventLabel(channelExitLabel, channelExitPrice, color.rgb(255, 152, 0), channelExitTooltip, positionDirection > 0 ? 1 : -1, labelMode)
+
+alertcondition(enableAlerts and buySignal, "Turtle Buy", "Turtle buy signal")
+alertcondition(enableAlerts and sellSignal, "Turtle Sell", "Turtle sell signal")
+alertcondition(enableAlerts and addSignal, "Turtle Add Unit", "Turtle added a Unit")
+alertcondition(enableAlerts and exitSignal, "Turtle Exit/Stop", "Turtle exit or stop")
+
+float unitQuantity = not na(n) and n > 0 and syminfo.pointvalue > 0 ?
+  accountEquity * riskPercent / 100.0 / (n * syminfo.pointvalue) : na
+string side = positionDirection > 0 ? "LONG" : positionDirection < 0 ? "SHORT" : "FLAT"
+string unitQuantityText = na(unitQuantity) ? "n/a" : str.tostring(unitQuantity, "#.####")
+string currentStopText = positionDirection != 0 ?
+  str.tostring(array.get(stops, positionUnits - 1), format.mintick) : "n/a"
+
+string statusSide = isFailsafePosition ? "FS55 " + side : side
+string systemText = isSystem1 ? "Turtle S1" : "Turtle S2"
+if not (timeframe.isdaily and timeframe.multiplier == 1)
+    systemText += " (rules use D1)"
+
+var table statusPanel = table.new(position.top_right, 2, 5, border_width = 1)
+if showStatusPanel and barstate.islast
+    color statusColor = positionDirection > 0 ? color.rgb(38, 120, 110) :
+      positionDirection < 0 ? color.rgb(170, 55, 55) : color.rgb(38, 50, 56)
+    color panelBackground = color.new(color.rgb(38, 50, 56), 15)
+    table.cell(statusPanel, 0, 0, "SYSTEM", text_color = color.silver, bgcolor = panelBackground, text_size = size.small)
+    table.cell(statusPanel, 1, 0, systemText, text_color = color.white, bgcolor = panelBackground, text_size = size.small)
+    table.cell(statusPanel, 0, 1, "POSITION", text_color = color.silver, bgcolor = panelBackground, text_size = size.small)
+    table.cell(statusPanel, 1, 1, statusSide + " " + str.tostring(positionUnits) + "U", text_color = color.white, bgcolor = color.new(statusColor, 15), text_size = size.small)
+    table.cell(statusPanel, 0, 2, "N", text_color = color.silver, bgcolor = panelBackground, text_size = size.small)
+    table.cell(statusPanel, 1, 2, na(n) ? "n/a" : str.tostring(n, format.mintick), text_color = color.white, bgcolor = panelBackground, text_size = size.small)
+    table.cell(statusPanel, 0, 3, "1 UNIT", text_color = color.silver, bgcolor = panelBackground, text_size = size.small)
+    table.cell(statusPanel, 1, 3, unitQuantityText + " approx.", text_color = color.white, bgcolor = panelBackground, text_size = size.small)
+    table.cell(statusPanel, 0, 4, "STOP 2N", text_color = color.silver, bgcolor = panelBackground, text_size = size.small)
+    table.cell(statusPanel, 1, 4, currentStopText, text_color = color.white, bgcolor = panelBackground, text_size = size.small)
