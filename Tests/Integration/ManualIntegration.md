@@ -14,7 +14,7 @@ Keep `InpEnableTrading=false` until the following checks pass on a demo account.
 
 1. Confirm the EA refuses to initialize with insufficient primary-timeframe history or missing/mismatched M1 history needed to seed the System 1 virtual filter.
 2. With trading disabled, confirm breakout events are logged but no order is sent.
-3. Enable trading and verify a market Entry is sent only after a live quote crosses the channel; confirm the server-side 2N stop and calculated Unit volume.
+3. Enable trading and verify a market Entry is sent only after a live quote crosses the channel; confirm the server-side 2N stop and Unit volume are calculated with `InpRiskPercent` at the 2N stop distance, not the 1N distance.
 4. Verify each Add uses the actual fill for the next 0.5N step and updates stops; do not exceed four Units.
 5. Test stop/channel exits on both Hedging and Netting demo accounts. On Netting, confirm the most protective Unit stop closes the aggregated position.
 6. Restart/re-attach the EA with an open EA-managed position. Confirm it restores the saved state and keeps managing the position; alter the position manually and confirm the EA halts instead of adopting it.
@@ -23,7 +23,7 @@ Keep `InpEnableTrading=false` until the following checks pass on a demo account.
 
 ## Strategy Tester presets
 
-1. Select `TurtleEA_System1_D1.set` or `TurtleEA_System2_D1.set` from `Tests/Presets/` in the EA Inputs tab.
+1. Select `TurtleEA_System1_D1.set` or `TurtleEA_System2_D1.set` from `Tests/Integration/Presets/` in the EA Inputs tab.
 2. Select the symbol and **D1** timeframe separately; `.set` presets store EA inputs, not the Strategy Tester symbol/timeframe or date range.
 3. Use **Every tick based on real ticks**. The EA uses live tick order for its simulated orders.
 4. Ensure at least 500 prior D1 bars and the corresponding M1 history are available before the test start date. System 1 needs M1 history to seed its virtual-breakout filter.

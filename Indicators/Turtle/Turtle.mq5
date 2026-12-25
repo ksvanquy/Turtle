@@ -62,7 +62,7 @@
 #include <Turtle\Risk\UnitSizing.mqh>
 
 input ENUM_TURTLE InpSystem               = SYSTEM_1; // Hệ thống
-input double      InpRiskPercent          = 1.0;      // 1N = % equity
+input double      InpRiskPercent          = 1.0;      // Rủi ro tối đa tại stop 2N (% equity)
 input bool        InpAlerts               = true;     // Cảnh báo
 input bool        InpShowLabels           = true;     // Hiện nhãn chuẩn Turtle
 input bool        InpShowAddLabels        = true;     // Hiện nhãn nhồi 2U-4U

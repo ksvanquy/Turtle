@@ -16,13 +16,36 @@ Include/Turtle/
   Risk/         UnitSizing.mqh
 Indicators/Turtle/Turtle.mq5
 Experts/Turtle/TurtleEA.mq5
-Scripts/TurtleTests/TurtleCoreTests.mq5
-Tests/ManualIntegration.md
-Tests/Presets/TurtleEA_System1_D1.set
-Tests/Presets/TurtleEA_System2_D1.set
+Tests/
+├── Unit/
+│   ├── TestTurtleN.mq5
+│   ├── TestDonchian.mq5
+│   ├── TestUnitSizing.mq5
+│   └── TestTurtleRules.mq5
+├── Scenarios/
+│   ├── TestEntry.mq5
+│   ├── TestAdd.mq5
+│   ├── TestStop.mq5
+│   ├── TestAmbiguousOHLC.mq5
+│   └── TestVirtualTrade.mq5
+└── Integration/
+    ├── ManualIntegration.md
+    └── Presets/
+docs/
+├── architecture.md
+├── strategy-rules.md
+├── execution-model.md
+└── testing.md
 ```
 
 EA tái sử dụng các module dùng chung trong `Include/Turtle/`; indicator vẫn chỉ mô phỏng và không gửi lệnh.
+
+Tài liệu kiến trúc chính thức:
+
+- [Kiến trúc module](docs/architecture.md)
+- [Luật chiến lược](docs/strategy-rules.md)
+- [Mô hình khớp lệnh](docs/execution-model.md)
+- [Kiểm thử và nghiệm thu](docs/testing.md)
 
 ## EA giao dịch tự động
 
@@ -30,7 +53,7 @@ EA tái sử dụng các module dùng chung trong `Include/Turtle/`; indicator v
 
 - `InpEnableTrading=false` mặc định để tránh gửi lệnh ngoài ý muốn. Chỉ bật sau khi kiểm thử trên tài khoản demo.
 - `InpStrictEntryBar` chỉ áp dụng cho lịch sử M1 dựng bộ lọc virtual; trong live, tick thực xác định Entry/Stop.
-- Khối lượng mỗi Unit dùng `InpRiskPercent` trên equity và tick specs của symbol. Add tối đa 4 Unit; volume từng Unit được giữ theo N của Entry.
+- Khối lượng mỗi Unit dùng `InpRiskPercent` trên equity và tick specs của symbol, theo rủi ro tại stop ban đầu `2N`. Add tối đa 4 Unit; volume từng Unit được giữ theo N của Entry.
 - EA không đặt Take Profit cố định: thoát theo stop 2N hoặc kênh Exit của System đang chọn.
 - Trước Entry/Add, EA kiểm tra khoảng cách SL theo `SYMBOL_TRADE_STOPS_LEVEL` và `SYMBOL_TRADE_FREEZE_LEVEL`, cộng buffer cho tick size/deviation. Nếu stop 2N không đặt được, lệnh bị bỏ qua (không tự nới stop làm tăng rủi ro); Journal ghi khoảng cách yêu cầu và khoảng cách broker cho phép.
 - Sau khi khớp, EA chỉ sửa SL nếu mức SL server-side chưa đúng. Nếu broker vẫn từ chối đặt stop, EA đóng khẩn cấp vị thế và halt để không tiếp tục giao dịch khi thiếu bảo vệ.
@@ -39,7 +62,7 @@ EA tái sử dụng các module dùng chung trong `Include/Turtle/`; indicator v
 - Dùng một EA/Magic Number cho mỗi symbol/timeframe/System. Không chạy đồng thời vị thế khác trên cùng symbol: đặc biệt với Netting, MT5 gộp exposure theo symbol.
 - Hedging đặt stop từng Unit; Netting chỉ có một SL server-side nên dùng mức bảo vệ gần nhất và đóng toàn bộ vị thế khi mức đó bị chạm. Đây là quy ước bảo thủ khi các Unit có stop khác nhau do gap/slippage.
 - Giá khớp thực tế, spread, trượt giá và commission có thể làm kết quả khác mô phỏng. Dữ liệu M1 thiếu/lệch trong phần lịch sử cần dựng bộ lọc System 1 sẽ làm EA không khởi chạy.
-- Preset Strategy Tester: [`TurtleEA_System1_D1.set`](Tests/Presets/TurtleEA_System1_D1.set) và [`TurtleEA_System2_D1.set`](Tests/Presets/TurtleEA_System2_D1.set). Chọn symbol và D1 riêng trong Strategy Tester; dùng mô hình **Every tick based on real ticks**. Hai preset bật `InpEnableTrading` vì giao dịch trong Strategy Tester là mô phỏng.
+- Preset Strategy Tester: [`TurtleEA_System1_D1.set`](Tests/Integration/Presets/TurtleEA_System1_D1.set) và [`TurtleEA_System2_D1.set`](Tests/Integration/Presets/TurtleEA_System2_D1.set). Chọn symbol và D1 riêng trong Strategy Tester; dùng mô hình **Every tick based on real ticks**. Hai preset bật `InpEnableTrading` vì giao dịch trong Strategy Tester là mô phỏng.
 
 ## Nội dung
 
@@ -78,15 +101,16 @@ true range = max(high, close_n-1) - min(low, close_n-1)
 N = average(true range, 20)
 ```
 
-Khối lượng tham chiếu cho 1 Unit được tính từ equity, phần trăm rủi ro và thông số lot của symbol:
+Khối lượng tham chiếu cho 1 Unit tuân theo Turtle gốc: `InpRiskPercent` là rủi ro tối đa tại stop ban đầu `2N`, tính từ equity và thông số lot của symbol:
 
 ```text
-lots = equity * InpRiskPercent / 100 / (N / tick_size * tick_value_loss)
+lots = equity * InpRiskPercent / 100 / (2N / tick_size * tick_value_loss)
 lots = floor(lots / volume_step) * volume_step
 lots = clamp(lots, volume_min, volume_max)
 ```
 
 Nếu symbol không có dữ liệu tick hoặc volume hợp lệ, khối lượng hiển thị là `0.00 lot`. Giá trị này chỉ để tham khảo; indicator không đặt lệnh và không quản lý tài khoản thực.
+Chi phí giao dịch và trượt giá có thể làm lỗ thực tế tại stop `2N` cao hơn mức `InpRiskPercent` lý thuyết.
 
 ## Luật giao dịch mô phỏng
 
@@ -190,7 +214,7 @@ Nhãn `EXIT 10D`/`EXIT 20D` là thoát theo kênh, không phải TP. Nếu bật
 | Input | Mặc định | Mô tả |
 |---|---:|---|
 | `InpSystem` | `SYSTEM_1` | Chọn System 1 (20/10) hoặc System 2 (55/20). |
-| `InpRiskPercent` | `1.0` | Phần trăm equity dùng để tính khối lượng tham chiếu cho 1 Unit. |
+| `InpRiskPercent` | `1.0` | Phần trăm equity rủi ro tối đa tại stop ban đầu 2N cho 1 Unit. |
 | `InpAlerts` | `true` | Gửi `Alert` khi tổ hợp trạng thái và số Unit thay đổi. |
 | `InpShowLabels` | `true` | Hiển thị nhãn vào, nhồi, stop, thoát và nhãn live. |
 | `InpShowAddLabels` | `true` | Hiển thị nhãn nhồi Unit 2U-4U. |
@@ -246,13 +270,14 @@ Với `InpAlerts=true`, indicator gửi cảnh báo khi trạng thái vị thế
 
 ## Cài đặt và sử dụng
 
-1. Copy các thư mục `Include`, `Indicators`, `Experts` và `Scripts` của repo vào thư mục:
+1. Copy các thư mục `Include`, `Indicators`, `Experts` và `Tests` của repo vào thư mục:
 
    ```text
    MT5 Data Folder\MQL5\
    ```
 
    Giữ nguyên cấu trúc thư mục để các `#include <Turtle\...>` được tìm thấy.
+   Khi copy `Tests/`, đặt thư mục này tại `MQL5\Scripts\Tests\` để các script Unit/Scenario tìm thấy `TestSupport.mqh`.
 2. Trong MetaEditor, compile `Indicators\Turtle\Turtle.mq5` và `Experts\Turtle\TurtleEA.mq5`.
 3. Kéo indicator hoặc EA lên chart của symbol/timeframe mong muốn.
 4. Indicator: chọn `InpSystem`, `InpRiskPercent` và tùy chọn hiển thị. EA: giữ `InpEnableTrading=false` cho lần chạy đầu, xem checklist tích hợp, và chỉ bật giao dịch sau khi xác nhận trên demo.
@@ -260,9 +285,9 @@ Với `InpAlerts=true`, indicator gửi cảnh báo khi trạng thái vị thế
 
 ## Kiểm thử
 
-`Scripts/TurtleTests/TurtleCoreTests.mq5` là script kiểm thử logic lõi với dữ liệu OHLC/M1 giả lập; script không đặt lệnh giao dịch. Sau khi chép cấu trúc repo vào `MQL5\`, compile script trong MetaEditor rồi chạy từ Navigator. Xem các dòng `PASS`/`FAIL` và tổng kết trong tab **Experts**.
+Các script trong [`Tests/Unit/`](Tests/Unit/) và [`Tests/Scenarios/`](Tests/Scenarios/) kiểm thử logic lõi với dữ liệu OHLC/M1 giả lập; mỗi script tập trung vào một nhóm chức năng và không đặt lệnh giao dịch. Sau khi chép cấu trúc repo vào `MQL5\`, compile từng script trong MetaEditor rồi chạy từ Navigator. Xem các dòng `PASS`/`FAIL` và tổng kết trong tab **Experts**.
 
-Các kiểm tra cần chạy trực tiếp trên indicator trong MT5 được ghi trong [`Tests/ManualIntegration.md`](Tests/ManualIntegration.md):
+Các kiểm tra cần chạy trực tiếp trên indicator trong MT5 được ghi trong [`Tests/Integration/ManualIntegration.md`](Tests/Integration/ManualIntegration.md):
 
 - Đổi timeframe khi đang có trạng thái mô phỏng; xác nhận state, buffer và nhãn được tính lại.
 - Chạy khi lịch sử M1 chưa tải đủ; xác nhận replay dừng, rồi tải M1 và xác nhận replay tiếp tục.

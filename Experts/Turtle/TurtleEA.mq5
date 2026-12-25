@@ -10,7 +10,7 @@
 
 input bool        InpEnableTrading          = false;       // Must be enabled to send new orders
 input ENUM_TURTLE InpSystem                 = SYSTEM_1;    // Turtle system
-input double      InpRiskPercent            = 1.0;         // Equity risk per Unit
+input double      InpRiskPercent            = 1.0;         // Equity risk at 2N stop per Unit
 input bool        InpAllowSameBarReversal   = true;        // Allow opposite entry after exit
 input bool        InpStrictEntryBar         = true;        // Keep shared System 1 virtual rule
 input ulong       InpMagicNumber            = 20261224;    // EA-owned positions
