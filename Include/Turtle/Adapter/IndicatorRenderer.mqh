@@ -265,6 +265,7 @@ void TurtleIndicatorClearBuffersFrom(double &enHi[], double &enLo[],
                                      double &sell[], double &addBuy[],
                                      double &addSell[], double &exit[],
                                      double &exit2[], double &n[],
+                                     double &entryMid[],
                                      int start, int total)
 {
    for(int i = start; i < total; i++)
@@ -274,12 +275,13 @@ void TurtleIndicatorClearBuffersFrom(double &enHi[], double &enLo[],
       buy[i] = sell[i] = addBuy[i] = addSell[i] =
          EMPTY_VALUE;
       exit[i] = exit2[i] = n[i] = EMPTY_VALUE;
+      entryMid[i] = EMPTY_VALUE;
    }
 }
 
 void TurtleIndicatorConfigurePlots()
 {
-   for(int p = 0; p < 12; p++)
+   for(int p = 0; p < 13; p++)
       PlotIndexSetDouble(p, PLOT_EMPTY_VALUE, EMPTY_VALUE);
 
    PlotIndexSetInteger(5, PLOT_ARROW, 233);

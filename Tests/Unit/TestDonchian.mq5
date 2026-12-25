@@ -18,6 +18,7 @@ void OnStart()
    CheckNear("TC003_Exit10_high", HH(highs, 55, 10), 120.0);
    CheckNear("TC004_Donchian55_excludes_current", HH(highs, 55, 55), 130.0);
    CheckNear("TC004_Donchian55_low", LL(lows, 55, 55), 70.0);
+   CheckNear("TC005_Donchian_mid", MID(highs, lows, 55, 20), 100.0);
 
    PrintFormat("TestDonchian: %d passed, %d failed", g_passed, g_failed);
 }

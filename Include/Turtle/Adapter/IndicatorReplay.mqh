@@ -146,9 +146,9 @@ void TurtleIndicatorReplayDisplayOnly(
    double &stopLine[], double &buy[],
    double &sell[], double &addBuy[],
    double &addSell[], double &exit[],
-   double &exit2[], double &n[])
+   double &exit2[], double &n[], double &entryMid[])
 {
-   enHi[i] = enLo[i] = exHi[i] = exLo[i] = EMPTY_VALUE;
+   enHi[i] = enLo[i] = exHi[i] = exLo[i] = entryMid[i] = EMPTY_VALUE;
    buy[i] = sell[i] = addBuy[i] = addSell[i] = EMPTY_VALUE;
    exit[i] = exit2[i] = stopLine[i] = EMPTY_VALUE;
    n[i] = TurtleN(i, i > N_PERIOD ? n[i - 1] : 0.0,
@@ -156,6 +156,7 @@ void TurtleIndicatorReplayDisplayOnly(
    if(i < FAILSAFE) return;
    enHi[i] = HH(high, i, TurtleEntryLen(params.system));
    enLo[i] = LL(low, i, TurtleEntryLen(params.system));
+   entryMid[i] = MID(high, low, i, TurtleEntryLen(params.system));
    exHi[i] = HH(high, i, TurtleExitLen(params.system));
    exLo[i] = LL(low, i, TurtleExitLen(params.system));
 }
@@ -175,7 +176,7 @@ bool TurtleIndicatorReplayPresent(
    double &stopLine[], double &buy[],
    double &sell[], double &addBuy[],
    double &addSell[], double &exit[],
-   double &exit2[], double &n[],
+   double &exit2[], double &n[], double &entryMid[],
    datetime &retryTime,
    string &status,
    string &barReason,
@@ -183,7 +184,7 @@ bool TurtleIndicatorReplayPresent(
    bool showAddLabels,
    int labelLookback)
 {
-   enHi[i] = enLo[i] = exHi[i] = exLo[i] = EMPTY_VALUE;
+   enHi[i] = enLo[i] = exHi[i] = exLo[i] = entryMid[i] = EMPTY_VALUE;
    stopLine[i] = EMPTY_VALUE;
    buy[i] = sell[i] = addBuy[i] = addSell[i] = EMPTY_VALUE;
    exit[i] = exit2[i] = EMPTY_VALUE;
@@ -208,6 +209,7 @@ bool TurtleIndicatorReplayPresent(
          copied, error);
       enHi[i] = HH(high, i, TurtleEntryLen(params.system));
       enLo[i] = LL(low, i, TurtleEntryLen(params.system));
+      entryMid[i] = MID(high, low, i, TurtleEntryLen(params.system));
       exHi[i] = HH(high, i, TurtleExitLen(params.system));
       exLo[i] = LL(low, i, TurtleExitLen(params.system));
       return false;
@@ -225,6 +227,7 @@ bool TurtleIndicatorReplayPresent(
          TimeToString(time[i], TIME_DATE | TIME_MINUTES));
       enHi[i] = HH(high, i, TurtleEntryLen(params.system));
       enLo[i] = LL(low, i, TurtleEntryLen(params.system));
+      entryMid[i] = MID(high, low, i, TurtleEntryLen(params.system));
       exHi[i] = HH(high, i, TurtleExitLen(params.system));
       exLo[i] = LL(low, i, TurtleExitLen(params.system));
       return false;
@@ -245,12 +248,15 @@ bool TurtleIndicatorReplayPresent(
          result.trace);
       enHi[i] = bar.enHi;
       enLo[i] = bar.enLo;
+      entryMid[i] = bar.enHi > 0.0 && bar.enLo > 0.0
+                    ? (bar.enHi + bar.enLo) * 0.5 : EMPTY_VALUE;
       exHi[i] = bar.exHi;
       exLo[i] = bar.exLo;
       if(bar.enHi == 0.0)
       {
          enHi[i] = HH(high, i, TurtleEntryLen(params.system));
          enLo[i] = LL(low, i, TurtleEntryLen(params.system));
+         entryMid[i] = MID(high, low, i, TurtleEntryLen(params.system));
          exHi[i] = HH(high, i, TurtleExitLen(params.system));
          exLo[i] = LL(low, i, TurtleExitLen(params.system));
       }
@@ -263,6 +269,8 @@ bool TurtleIndicatorReplayPresent(
       state, bar, params.system, barReason);
    enHi[i] = bar.enHi;
    enLo[i] = bar.enLo;
+   entryMid[i] = bar.enHi > 0.0 && bar.enLo > 0.0
+                 ? (bar.enHi + bar.enLo) * 0.5 : EMPTY_VALUE;
    exHi[i] = bar.exHi;
    exLo[i] = bar.exLo;
    if(bar.entryDir > 0) buy[i] = bar.entryPx;
@@ -339,13 +347,13 @@ bool TurtleIndicatorReplayHistorical(
    double &stopLine[], double &buy[],
    double &sell[], double &addBuy[],
    double &addSell[], double &exit[],
-   double &exit2[], double &n[],
+   double &exit2[], double &n[], double &entryMid[],
    string &status,
    string &barReason,
    bool showLabels,
    bool showAddLabels)
 {
-   enHi[i] = enLo[i] = exHi[i] = exLo[i] = EMPTY_VALUE;
+   enHi[i] = enLo[i] = exHi[i] = exLo[i] = entryMid[i] = EMPTY_VALUE;
    stopLine[i] = EMPTY_VALUE;
    buy[i] = sell[i] = addBuy[i] = addSell[i] = EMPTY_VALUE;
    exit[i] = exit2[i] = EMPTY_VALUE;
@@ -365,6 +373,8 @@ bool TurtleIndicatorReplayHistorical(
 
    enHi[i] = bar.enHi;
    enLo[i] = bar.enLo;
+   entryMid[i] = bar.enHi > 0.0 && bar.enLo > 0.0
+                 ? (bar.enHi + bar.enLo) * 0.5 : EMPTY_VALUE;
    exHi[i] = bar.exHi;
    exLo[i] = bar.exLo;
    if(bar.entryDir > 0) buy[i] = bar.entryPx;

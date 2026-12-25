@@ -81,6 +81,7 @@ else if bar_index > nPeriod and not na(nValue[1])
 
 float entryHigh = ta.highest(high[1], entryLength)
 float entryLow = ta.lowest(low[1], entryLength)
+float entryMid = (entryHigh + entryLow) / 2
 float exitHigh = ta.highest(high[1], exitLength)
 float exitLow = ta.lowest(low[1], exitLength)
 float failsafeHigh = ta.highest(high[1], failsafeLength)
@@ -276,6 +277,9 @@ entryLowPlot = plot(channelsReady ? entryLow : na, "Entry Low", color = color.rg
   display = display.all - display.status_line)
 fill(entryHighPlot, entryLowPlot, color.new(color.rgb(41, 98, 255), 94),
   title = "Entry Channel")
+plot(channelsReady ? entryMid : na, "Entry Mid", color = color.rgb(180, 180, 180),
+  style = plot.style_line, linewidth = 1,
+  display = display.all - display.status_line)
 exitHighPlot = plot(channelsReady ? exitHigh : na, "Exit High", color = color.rgb(255, 152, 0),
   style = plot.style_stepline, linewidth = 1,
   display = display.all - display.status_line)

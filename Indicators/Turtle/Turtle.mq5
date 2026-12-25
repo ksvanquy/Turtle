@@ -1,10 +1,10 @@
 //+------------------------------------------------------------------+
 //| Turtle indicator - thin indicator adapter                         |
 //+------------------------------------------------------------------+
-#property version "1.90"
+#property version "1.91"
 #property indicator_chart_window
-#property indicator_buffers 12
-#property indicator_plots 12
+#property indicator_buffers 13
+#property indicator_plots 13
 
 #property indicator_label1 "Entry High"
 #property indicator_type1 DRAW_LINE
@@ -57,6 +57,11 @@
 #property indicator_type12 DRAW_ARROW
 #property indicator_color12 C'255,152,0'
 #property indicator_width12 2
+#property indicator_label13 "Entry Mid"
+#property indicator_type13 DRAW_LINE
+#property indicator_color13 C'180,180,180'
+#property indicator_style13 STYLE_SOLID
+#property indicator_width13 1
 
 #include <Turtle\Engine\TurtleEngine.mqh>
 #include <Turtle\Risk\UnitSizing.mqh>
@@ -82,6 +87,7 @@ input int InpReplayLookbackDays = 55;
 
 double EnHi[], EnLo[], ExHi[], ExLo[], StopLine[];
 double BuyA[], SellA[], AddBuyA[], AddSellA[], ExitA[], NBuf[], Exit2A[];
+double EntryMid[];
 
 State g_state;
 TurtleParams g_params;
@@ -131,11 +137,12 @@ int OnInit()
    SetIndexBuffer(9, ExitA);
    SetIndexBuffer(10, NBuf);
    SetIndexBuffer(11, Exit2A);
+   SetIndexBuffer(12, EntryMid);
    TurtleIndicatorConfigurePlots();
 
    IndicatorSetString(
       INDICATOR_SHORTNAME,
-      "Turtle S" + IntegerToString((int)InpSystem) + " v1.90");
+      "Turtle S" + IntegerToString((int)InpSystem) + " v1.91");
    int retrySeconds =
       InpM1RetrySeconds < 1 ? 1 : InpM1RetrySeconds;
    if(!EventSetTimer(retrySeconds))
@@ -237,7 +244,7 @@ int OnCalculate(const int rates_total,
             i, high, low, close, g_params,
             EnHi, EnLo, ExHi, ExLo, StopLine,
             BuyA, SellA, AddBuyA, AddSellA,
-            ExitA, Exit2A, NBuf);
+            ExitA, Exit2A, NBuf, EntryMid);
    }
 
    int before = g_turtleIndicatorLabelCount;
@@ -250,7 +257,7 @@ int OnCalculate(const int rates_total,
               time, open, high, low, close,
               EnHi, EnLo, ExHi, ExLo, StopLine,
               BuyA, SellA, AddBuyA, AddSellA,
-              ExitA, Exit2A, NBuf,
+              ExitA, Exit2A, NBuf, EntryMid,
               g_m1Status, g_barReason,
               InpShowLabels, InpShowAddLabels)
          : TurtleIndicatorReplayPresent(
@@ -258,7 +265,7 @@ int OnCalculate(const int rates_total,
               time, open, high, low, close,
               EnHi, EnLo, ExHi, ExLo, StopLine,
               BuyA, SellA, AddBuyA, AddSellA,
-              ExitA, Exit2A, NBuf,
+              ExitA, Exit2A, NBuf, EntryMid,
               g_m1RetryTime, g_m1Status, g_barReason,
               InpShowLabels, InpShowAddLabels,
               InpLabelLookback);
@@ -277,12 +284,12 @@ int OnCalculate(const int rates_total,
             i, high, low, close, g_params,
             EnHi, EnLo, ExHi, ExLo, StopLine,
             BuyA, SellA, AddBuyA, AddSellA,
-            ExitA, Exit2A, NBuf);
+            ExitA, Exit2A, NBuf, EntryMid);
       TurtleIndicatorReplayDisplayOnly(
          rates_total - 1, high, low, close, g_params,
          EnHi, EnLo, ExHi, ExLo, StopLine,
          BuyA, SellA, AddBuyA, AddSellA,
-         ExitA, Exit2A, NBuf);
+         ExitA, Exit2A, NBuf, EntryMid);
       ReportM1Issue();
       Comment("Turtle | Replay dừng: ", g_m1Status,
               "\nChỉ hiển thị kênh/N; không tạo state hoặc tín hiệu mới.");
@@ -298,7 +305,7 @@ int OnCalculate(const int rates_total,
            time, open, high, low, close,
            EnHi, EnLo, ExHi, ExLo, StopLine,
            BuyA, SellA, AddBuyA, AddSellA,
-           ExitA, Exit2A, NBuf,
+           ExitA, Exit2A, NBuf, EntryMid,
            g_m1Status, g_barReason,
            InpShowLabels, InpShowAddLabels)
       : TurtleIndicatorReplayPresent(
@@ -306,7 +313,7 @@ int OnCalculate(const int rates_total,
            time, open, high, low, close,
            EnHi, EnLo, ExHi, ExLo, StopLine,
            BuyA, SellA, AddBuyA, AddSellA,
-           ExitA, Exit2A, NBuf,
+           ExitA, Exit2A, NBuf, EntryMid,
            g_m1RetryTime, g_m1Status, g_barReason,
            InpShowLabels, InpShowAddLabels,
            InpLabelLookback);
